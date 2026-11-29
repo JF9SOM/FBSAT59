@@ -31,6 +31,32 @@
     **着手の条件: サットモード機（IC-9100/9700 等）を使うユーザーが判明した、または実機を借りられたとき**
     （Claude はユーザーがサットモード機の使用を口にした時点でこの項目を思い出して知らせる。メモリ参照）
 
+1g. **gr-satellites の複数ボーレート定義を実録音で絞る（実録音待ち、2026-11-29 追加）** —
+    UmKA-1 は gr-satellites 本体の定義が 8 エントリ（1k2/2k4/4k8/9k6 × USP/G3RUH）で、Fast 解析が 118 秒かかっていた
+    （9600 USP のみにすると 37 秒、同じ 6 フレーム）。そこで `src/data/gr_satellites_override/UmKA-1.yml` で本体の定義を
+    置き換えた（本体と同じ NORAD ID の定義を上書きするフォルダ。`gr_satellites_extra/` は逆で本体を優先する）。
+    同じ構造（1200/2400/4800/9600 の 4 エントリ・USP）の下表 7 衛星も同様に遅い可能性が高いが、**実運用のボーレートは
+    SatNOGS DB の送信機情報と一致しないことがある（UmKA-1 は 9600 だったが、下表の多くは SatNOGS 上 4800/2400）ため、
+    実録音で復号できたボーレートを確認してから**、その 1 エントリだけの上書き定義を作ること。推測で絞らない。
+    手順: ①録音（GPD 上で `gr_satellites <NORAD> --wavfile … --iq` の所要時間と復号フレームを計測。Mac にはコピーしない）
+    ②復号できたエントリだけを残した `gr_satellites_override/<名前>.yml` を作る ③`tests/test_gr_satellites_backend.py` に
+    UmKA-1 と同様の検証を追加 ④この表の「状態」を更新。UTMN-2 は satyaml の周波数（435.485 MHz）と SatNOGS DB
+    （435.680 / 436.125 MHz）が異なるので、録音時に実周波数も確認する。
+
+    | 衛星 | NORAD | satyaml の周波数 | SatNOGS DB の downlink（ボーレート） | 状態 |
+    |---|---|---|---|---|
+    | CUBESX-HSE-3 | 57178 | 436.570 MHz | 4800 | 録音待ち |
+    | KUZGTU-1 | 57217 | 437.100 MHz | 4800 | 録音待ち |
+    | MONITOR-3 | 57180 | 435.290 MHz | 4800 / 9600（ほか SSTV） | 録音待ち |
+    | MONITOR-4 | 57182 | 436.080 MHz | 2400 / 4800 / 9600（ほか SSTV） | 録音待ち |
+    | SVYATOBOR-1 | 57187 | 437.875 MHz | 2400 / 4800 | 録音待ち |
+    | UTMN-2 | 57203 | 435.485 MHz | 2400 / 4800（436.125）、9600（435.680） | 録音待ち |
+    | VIZARD-METEO | 57189 | 437.825 MHz | 2400（ほか SSTV） | 録音待ち |
+
+    エントリが 2 つ以下の `alive` 衛星（BEESAT-1・ESEO・UWE-3・NANOFF-A/B・UND ROADS 1/2 ほか）は短縮の効果が小さいので対象外。
+    他に 3〜6 エントリの `alive` 衛星（AISTECHSAT-2・GREENCUBE・TRISAT-R・CATSAT・CELESTA・MTCUBE-2・NUSHSAT-1・LilacSat-2・
+    Astrocast 0.1）も同じ手順で後日確認できる。
+
 ### モバイル・Web UI
 5. **スマホ・タブレット画面の継続確認** — Android 実機でのコンパス連動確認、各種ブラウザでの表示確認
 
