@@ -207,6 +207,8 @@ datas = [
     (str(SRC / "data" / "telemetry_formats"), "data/telemetry_formats"),
     # satyaml definitions for satellites gr-satellites' own catalog lacks (Telemetry tab)
     (str(SRC / "data" / "gr_satellites_extra"), "data/gr_satellites_extra"),
+    # satyaml definitions that replace gr-satellites' own entry (e.g. UmKA-1: 9600 baud only)
+    (str(SRC / "data" / "gr_satellites_override"), "data/gr_satellites_override"),
     # Offline GeoNames city extract for the APRS Plain view's "near <city>"
     (str(SRC / "data" / "cities15000.tsv.gz"), "data"),
     # App icon PNGs (used by Qt window icon at runtime on all platforms)

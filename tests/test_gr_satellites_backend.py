@@ -331,6 +331,25 @@ class TestExtraSatyaml:
         assert (tx["baudrate"], tx["framing"], tx["frequency"]) == (9600, "USP", 437.350e6)
         assert detect_baud_from_satyaml(list(data["transmitters"]), []) == "9600"
 
+    def test_umka_1_override_replaces_catalog_entry(self, tmp_path: Path) -> None:
+        import yaml
+
+        data = yaml.safe_load((backend._OVERRIDE_SATYAML_DIR / "UmKA-1.yml").read_text())
+        assert data["norad"] == 57172
+        assert list(data["transmitters"]) == ["9k6 FSK USP downlink"]
+        stock = tmp_path / "stock"
+        stock.mkdir()
+        (stock / "UmKA-1.yml").write_text(
+            "name: UmKA-1\nnorad: 57172\n"
+            "transmitters:\n  1k2 FSK USP downlink:\n    baudrate: 1200\n"
+        )
+        with patch.object(backend, "_satyaml_dir", return_value=stock):
+            entries = [d for _, d in backend._catalog_entries() if d["norad"] == 57172]
+            assert len(entries) == 1
+            assert list(entries[0]["transmitters"]) == ["9k6 FSK USP downlink"]  # type: ignore[call-overload]
+            path = backend.extra_satyaml_path(57172)
+        assert path == backend._OVERRIDE_SATYAML_DIR / "UmKA-1.yml"
+
     @pytest.mark.parametrize(("suffix", "norad"), [("2V", 98208), ("2X", 98209)])
     def test_shipped_erminaz_vhf_definitions(self, suffix: str, norad: int) -> None:
         import yaml

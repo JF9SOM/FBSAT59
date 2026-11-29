@@ -1,0 +1,21 @@
+# Override of gr-satellites' own UmKA-1 definition (NORAD 57172), applied in place of the
+# catalog entry (see _catalog_entries() in comms/telemetry/gr_satellites_backend.py).
+# The stock file lists 1k2/2k4/4k8/9k6 downlinks in both USP and AX.25 G3RUH framing (8
+# demodulators). The satellite only uses 9600 baud USP (Sputnix Unified Protocol); real IQ
+# recordings (2026-10-12, 2026-11-28) decode with it. Measured on the 2026-11-28 recording
+# (682 s, 250 kHz IQ): this file 37 s, the stock 8 entries 118 s, same 6 frames.
+# Add the other entries back if the satellite changes its downlink.
+name: UmKA-1
+norad: 57172
+data:
+  &tlm Telemetry:
+    telemetry: ax25
+transmitters:
+  9k6 FSK USP downlink:
+    frequency: 437.625e+6
+    modulation: FSK
+    baudrate: 9600
+    deviation: 2400
+    framing: USP
+    data:
+    - *tlm
