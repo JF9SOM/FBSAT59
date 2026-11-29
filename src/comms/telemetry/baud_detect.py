@@ -48,13 +48,13 @@ def detect_baud_from_transmitter(xpdr: dict[str, Any] | None) -> str | None:
 
 
 def detect_baud_from_satyaml(tx_names: Iterable[str], baudrates: Iterable[Any]) -> str | None:
-    """Detect baud from gr-satellites transmitter names, then their baudrates."""
-    for name in tx_names:
-        found = detect_baud_from_text(name)
-        if found:
-            return found
-    for rate in baudrates:
-        found = detect_baud_from_value(rate)
-        if found:
-            return found
-    return None
+    """Detect baud from gr-satellites transmitter names, then their baudrates.
+
+    A satellite often lists several rates (e.g. 1k2/2k4/4k8/9k6); the fastest supported one
+    is returned, as that is the usual operating rate.
+    """
+    from_names = [b for b in map(detect_baud_from_text, tx_names) if b]
+    if from_names:
+        return max(from_names, key=int)
+    from_rates = [b for b in map(detect_baud_from_value, baudrates) if b]
+    return max(from_rates, key=int) if from_rates else None

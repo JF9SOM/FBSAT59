@@ -39,3 +39,9 @@ def test_satyaml_names_then_baudrates() -> None:
     assert detect_baud_from_satyaml(["1k2 AFSK AX.25"], [9600]) == "1200"
     assert detect_baud_from_satyaml(["FSK AX.25"], [9600]) == "9600"
     assert detect_baud_from_satyaml(["BPSK"], [2400]) is None
+
+
+def test_satyaml_picks_fastest_of_several_rates() -> None:
+    names = ["1k2 FSK USP downlink", "2k4 FSK USP downlink", "4k8 FSK downlink", "9k6 FSK downlink"]
+    assert detect_baud_from_satyaml(names, [1200, 2400, 4800, 9600]) == "9600"
+    assert detect_baud_from_satyaml(["FSK"], [1200, 4800]) == "4800"
