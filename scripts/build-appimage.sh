@@ -38,7 +38,8 @@ cp -r "$COLLECT_DIR/." "$APPDIR/usr/bin/"
 # --------------------------------------------------------------------------- #
 # System libraries Qt Multimedia (FT4 TX audio output) needs at runtime.
 #
-# PySide6's libQt6Multimedia.so.6 links libpulse and libxkbcommon, which the
+# PySide6's libQt6Multimedia.so.6 links libpulse, libxkbcommon and (since PySide6
+# 6.12.1) libva, which the
 # PySide6 wheel does not ship. They are copied into the AppImage (with their
 # own dependencies, e.g. libpulsecommon) so nothing has to be installed on the
 # user's machine. libGL/libEGL and glibc deliberately stay host-provided.
@@ -68,7 +69,7 @@ bundle_system_lib() {
 # do not have them installed ("no Qt platform plugin could be initialized").
 for lib in libpulse.so.0 libxkbcommon.so.0 libxkbcommon-x11.so.0 libxcb-cursor.so.0 \
            libxcb-icccm.so.4 libxcb-keysyms.so.1 libxcb-shape.so.0 \
-           libXext.so.6 libXrandr.so.2 libdrm.so.2; do
+           libXext.so.6 libXrandr.so.2 libdrm.so.2 libva.so.2 libva-drm.so.2; do
     bundle_system_lib "$lib"
 done
 

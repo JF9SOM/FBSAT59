@@ -4132,6 +4132,8 @@ FBSAT59 は `corrected_time()`（NTP オフセット 0.1 秒未満は 0 に丸�
   を `ldd` し、未解決があればビルドを失敗させる（libGL/libEGL はホスト提供のまま）
 - **CI**: test / build-linux ジョブの `apt-get install` に追加
 - **ソースから実行する場合**: 上記パッケージを `apt install`（README・CLAUDE.md のセットアップ手順に追記）
+- **PySide6 6.12.1 から `libva.so.2`・`libva-drm.so.2` も必要**（2026-12-03。6.12.0 の v0.3.93 は成功、
+  6.12.1 で AppImage 作成が上の `ldd` チェックにより失敗）。apt の `libva2 libva-drm2` と同梱リストに追加
 - QtMultimedia は遅延 import のため、無い環境でもアプリ自体は起動し、FT4 送信時に
   「Qt Multimedia is not available」のエラーになる。**Linux 実機では未検証**
 

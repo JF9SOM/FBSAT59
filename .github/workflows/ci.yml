@@ -41,7 +41,7 @@ jobs:
           sudo apt-get install -y \
             libhamlib-dev python3-hamlib \
             libgl1 libegl1 xvfb \
-            libpulse0 libxkbcommon0 libxext6 libxrandr2 libdrm2
+            libpulse0 libxkbcommon0 libxext6 libxrandr2 libdrm2 libva2 libva-drm2
 
       - name: Install Python dependencies
         run: |
@@ -157,7 +157,7 @@ jobs:
             libgl1 libegl1 libfuse2 \
             libpulse0 libxkbcommon0 libxkbcommon-x11-0 libxcb-cursor0 \
             libxcb-icccm4 libxcb-keysyms1 libxcb-shape0 \
-            libxext6 libxrandr2 libdrm2 \
+            libxext6 libxrandr2 libdrm2 libva2 libva-drm2 \
             binutils coreutils
 
       # Hamlib's release files are fetched from GitHub's release-file servers, which
