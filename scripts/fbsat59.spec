@@ -299,6 +299,16 @@ hidden_imports = [
     "alembic.runtime.migration",
     # SSL CA bundle (required for httpx HTTPS on macOS/Windows bundles)
     "certifi",
+    # Used only by the ARICA-2 image program the user downloads (run by
+    # comms.arica2.script_runner), so PyInstaller cannot see these imports
+    "csv",
+    "math",
+    "PIL.Image",
+    "PIL.ImageDraw",
+    "PIL.ImageFont",
+    "PIL.ImageOps",
+    "PIL.JpegImagePlugin",
+    "PIL.PngImagePlugin",
 ]
 
 # --------------------------------------------------------------------------- #

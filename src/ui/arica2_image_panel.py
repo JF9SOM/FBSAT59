@@ -1,0 +1,281 @@
+"""ARICA-2 picture bar of the SSTV / SSDV tab.
+
+Shown while ARICA-2 is picked in SSDV (AX.25) mode. It stores the picture packets
+among the received frames (live or from a recording) and runs the team's program on
+them a few seconds after the last new one.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+from PySide6.QtCore import QThread, QTimer, Signal
+from PySide6.QtGui import QImage
+from PySide6.QtWidgets import (
+    QDialog,
+    QFileDialog,
+    QHBoxLayout,
+    QLabel,
+    QMessageBox,
+    QPlainTextEdit,
+    QPushButton,
+    QVBoxLayout,
+    QWidget,
+)
+
+from comms.arica2 import image_restore as restore
+from i18n import _
+
+_AUTO_DELAY_MS = 5000
+
+
+class _RestoreWorker(QThread):
+    """Runs the program off the GUI thread."""
+
+    finished_result: Signal = Signal(object, int)  # RestoreResult, image set
+
+    def __init__(
+        self, script: Path, text: str, result_dir: Path, image_set: int, parent: Any = None
+    ) -> None:
+        super().__init__(parent)
+        self._script = script
+        self._text = text
+        self._dir = result_dir
+        self._image_set = image_set
+
+    def run(self) -> None:
+        result = restore.restore_image(self._script, self._text, self._dir)
+        self.finished_result.emit(result, self._image_set)
+
+
+class Arica2ImagePanel(QWidget):
+    """Packet count, program state and picture reconstruction for ARICA-2."""
+
+    image_restored: Signal = Signal(QImage, int)  # picture, image set
+
+    def __init__(self, conn: Any, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._conn = conn
+        self._store = restore.ImagePacketStore(conn)
+        self._worker: _RestoreWorker | None = None
+        self._run_again = False
+        self._changed = 0  # packets whose data differed from the stored copy
+        self._log = ""
+        self._note = ""
+        self._asked = False  # the download question is asked once per tab
+
+        self._timer = QTimer(self)
+        self._timer.setSingleShot(True)
+        self._timer.setInterval(_AUTO_DELAY_MS)
+        self._timer.timeout.connect(self.restore_now)
+        # A child timer, so a pending question dies with the panel
+        self._offer_timer = QTimer(self)
+        self._offer_timer.setSingleShot(True)
+        self._offer_timer.setInterval(0)
+        self._offer_timer.timeout.connect(self.offer_download)
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        self._status = QLabel()
+        self._status.setWordWrap(True)
+        layout.addWidget(self._status)
+        buttons = QHBoxLayout()
+        self._restore_btn = QPushButton(_("Restore image"))
+        self._restore_btn.clicked.connect(self._on_restore_clicked)
+        buttons.addWidget(self._restore_btn)
+        for label, slot in (
+            (_("New image…"), self._on_new_image),
+            (_("Export KISS…"), self._on_export),
+            (_("Program log"), self._on_show_log),
+            (_("Image program…"), self.open_program_dialog),
+        ):
+            button = QPushButton(label)
+            button.clicked.connect(slot)
+            buttons.addWidget(button)
+        buttons.addStretch()
+        layout.addLayout(buttons)
+        self.refresh()
+
+    # ------------------------------------------------------------ state
+
+    @property
+    def store(self) -> restore.ImagePacketStore:
+        """The packet store."""
+        return self._store
+
+    def refresh(self) -> None:
+        """Update the status line and the per-group counts in its tooltip."""
+        ids = self._store.ids()
+        parts = [
+            _("ARICA-2 image #{n}: {count} / {total} packets").format(
+                n=self._store.image_set, count=len(ids), total=restore.PACKETS_PER_IMAGE
+            )
+        ]
+        if not restore.is_ready(self._conn):
+            parts.append(_("image program not installed"))
+        if self._changed:
+            parts.append(
+                _(
+                    "⚠ {n} packet(s) changed — if the satellite switched pictures, press New image…"
+                ).format(n=self._changed)
+            )
+        if self._note:
+            parts.append(self._note)
+        self._status.setText("   ".join(parts))
+        self._status.setToolTip(
+            "\n".join(f"{a}–{b}: {n}/{b - a + 1}" for a, b, n in restore.group_counts(ids))
+        )
+        self._restore_btn.setEnabled(bool(ids) and self._worker is None)
+
+    def schedule_offer(self) -> None:
+        """Call :meth:`offer_download` once the window has settled."""
+        self._offer_timer.start()
+
+    def offer_download(self) -> None:
+        """Ask to download the program if it is missing (once per tab, only when visible)."""
+        if self._asked or not self.isVisible() or restore.is_ready(self._conn):
+            return
+        self._asked = True
+        answer = QMessageBox.question(
+            self,
+            _("ARICA-2 Image Program"),
+            _(
+                "Rebuilding ARICA-2 pictures needs the program published by the ARICA-2 "
+                "team. Open the download window now?\n\n"
+                "Packets are stored either way, so the picture can be made later."
+            ),
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.Yes,
+        )
+        if answer == QMessageBox.StandardButton.Yes:
+            self.open_program_dialog()
+
+    def open_program_dialog(self) -> None:
+        """Open the download window; restore right away once the program is there."""
+        from ui.arica2_program_dialog import Arica2ProgramDialog
+
+        Arica2ProgramDialog(self._conn, self).exec()
+        self.refresh()
+        if restore.is_ready(self._conn) and self._store.ids():
+            self.restore_now()
+
+    # ------------------------------------------------------------ packets
+
+    def add_frame(self, frame: bytes) -> None:
+        """Store a received frame if it is a picture packet and schedule a reconstruction."""
+        outcome = self._store.add(frame)
+        if outcome is None or outcome == "same":
+            return
+        if outcome == "changed":
+            self._changed += 1
+        self.refresh()
+        self._timer.start()  # restarted by every new packet: runs once they stop
+
+    # ------------------------------------------------------------ restore
+
+    def _on_restore_clicked(self) -> None:
+        if not restore.is_ready(self._conn):
+            self.open_program_dialog()  # restores by itself once installed
+            return
+        self.restore_now()
+
+    def restore_now(self) -> None:
+        """Run the program on the stored packets (no-op without packets or program)."""
+        self._timer.stop()
+        if self._worker is not None:
+            self._run_again = True
+            return
+        if not self._store.ids() or not restore.is_ready(self._conn):
+            self.refresh()
+            return
+        image_set = self._store.image_set
+        self._worker = _RestoreWorker(
+            restore.program_path(),
+            self._store.kiss_text(),
+            self._result_dir(image_set),
+            image_set,
+            self,
+        )
+        self._worker.finished_result.connect(self._on_result)
+        self._note = _("restoring…")
+        self.refresh()
+        self._worker.start()
+
+    @staticmethod
+    def _result_dir(image_set: int) -> Path:
+        from core.data_paths import KIND_SSDV, get_dir
+
+        return get_dir(KIND_SSDV) / "ARICA-2" / f"image_{image_set}"
+
+    def _on_result(self, result: restore.RestoreResult, image_set: int) -> None:
+        if self._worker is not None:
+            self._worker.wait(5000)
+            self._worker = None
+        self._log = result.log
+        picture = QImage(str(result.image)) if result.image is not None else QImage()
+        if picture.isNull():
+            self._note = _(
+                "no picture yet — the packets with the start of the image may be missing "
+                "(see Program log)"
+            )
+        else:
+            self._note = _("picture saved in {path}").format(path=self._result_dir(image_set))
+            self.image_restored.emit(picture, image_set)
+        self.refresh()
+        if self._run_again:
+            self._run_again = False
+            self.restore_now()
+
+    # ------------------------------------------------------------ buttons
+
+    def _on_new_image(self) -> None:
+        answer = QMessageBox.question(
+            self,
+            _("New image"),
+            _(
+                "Start collecting a new picture? Packets received from now on are kept "
+                "apart from the current ones."
+            ),
+        )
+        if answer == QMessageBox.StandardButton.Yes:
+            self.start_new_image()
+
+    def start_new_image(self) -> None:
+        """Begin the next picture."""
+        self._timer.stop()
+        self._store.start_new_image()
+        self._changed = 0
+        self._note = ""
+        self.refresh()
+
+    def _on_export(self) -> None:
+        default = Path.home() / f"ARICA-2_image{self._store.image_set}_kiss.txt"
+        path, _filter = QFileDialog.getSaveFileName(
+            self, _("Export KISS…"), str(default), "Text (*.txt);;All files (*)"
+        )
+        if not path:
+            return
+        try:
+            Path(path).write_text(self._store.kiss_text(), encoding="utf-8")
+        except OSError as exc:
+            QMessageBox.warning(self, _("Export KISS…"), str(exc))
+
+    def _on_show_log(self) -> None:
+        dialog = QDialog(self)
+        dialog.setWindowTitle(_("Program log"))
+        dialog.resize(640, 420)
+        layout = QVBoxLayout(dialog)
+        view = QPlainTextEdit(self._log or _("The program has not run yet."))
+        view.setReadOnly(True)
+        layout.addWidget(view)
+        dialog.exec()
+
+    def shutdown(self) -> None:
+        """Stop the timer and wait for a running reconstruction."""
+        self._timer.stop()
+        self._run_again = False
+        if self._worker is not None:
+            self._worker.finished_result.disconnect()
+            self._worker.wait(125000)
+            self._worker = None

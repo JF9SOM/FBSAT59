@@ -70,6 +70,10 @@ Open from the **Communications** menu; each opens as a closable tab.
   CW Model (CW Decoder).
 - Audio from a radio uses the input/output chosen in the **Sound Card** tab of Rig Settings.
 
+### ARICA-2 camera pictures
+
+Open Communications > SSTV / SSDV, choose SSDV (AX.25) and pick ARICA-2. The first time, FBSAT59 offers to download the team's reconstruction program (also under Help > ARICA-2 Image Program…). Received packets are stored and the picture is rebuilt automatically; IQ recordings can be loaded with "📂 Decode IQ Recording…". No picture appears without the packets holding the start of the image. Press "New image…" when the satellite switches pictures. Requesting pictures (uplink) is not supported.
+
 ## 6. Autotrack/Record
 
 The **Autotrack/Record** menu opens a dialog to build lists of satellites and

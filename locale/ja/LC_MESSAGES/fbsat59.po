@@ -9028,3 +9028,81 @@ msgid ""
 msgstr ""
 "KISS形式とSatNOGS形式には受信したフレーム全体が必要です。\n"
 "ペイロードだけが保存されたフレームは除外されます（CSVには残ります）。"
+
+msgid "ARICA-2 Image Program…"
+msgstr "ARICA-2 画像復元プログラム…"
+
+msgid "Restore image"
+msgstr "画像を復元"
+
+msgid "New image…"
+msgstr "新しい画像…"
+
+msgid "Export KISS…"
+msgstr "KISS で書き出し…"
+
+msgid "Program log"
+msgstr "プログラムのログ"
+
+msgid "Image program…"
+msgstr "復元プログラム…"
+
+msgid "ARICA-2 image #{n}: {count} / {total} packets"
+msgstr "ARICA-2 画像 #{n}: {count} / {total} パケット"
+
+msgid "image program not installed"
+msgstr "復元プログラム未インストール"
+
+msgid "⚠ {n} packet(s) changed — if the satellite switched pictures, press New image…"
+msgstr "⚠ 内容が変わったパケット {n} 個 — 衛星の画像が切り替わった場合は「新しい画像…」を押してください"
+
+msgid "ARICA-2 Image Program"
+msgstr "ARICA-2 画像復元プログラム"
+
+msgid "Rebuilding ARICA-2 pictures needs the program published by the ARICA-2 team. Open the download window now?\n\nPackets are stored either way, so the picture can be made later."
+msgstr "ARICA-2 の画像の復元には、ARICA-2 チームが公開しているプログラムが必要です。ダウンロード画面を開きますか？\n\n開かなくてもパケットは保存されるので、画像は後から作れます。"
+
+msgid "restoring…"
+msgstr "復元中…"
+
+msgid "no picture yet — the packets with the start of the image may be missing (see Program log)"
+msgstr "まだ画像にできません — 画像の先頭部分のパケットがない可能性があります（プログラムのログを参照）"
+
+msgid "picture saved in {path}"
+msgstr "画像の保存先: {path}"
+
+msgid "New image"
+msgstr "新しい画像"
+
+msgid "Start collecting a new picture? Packets received from now on are kept apart from the current ones."
+msgstr "新しい画像の収集を始めますか？これ以降に受信するパケットは、現在のものと分けて保存します。"
+
+msgid "The program has not run yet."
+msgstr "プログラムはまだ実行されていません。"
+
+msgid "ARICA-2 camera pictures are rebuilt by a Python program published by the ARICA-2 team (Aoyama Gakuin University). It is not part of FBSAT59: download it here once, and FBSAT59 runs it on the packets you receive. No Python installation is needed.\n\nThe download comes from the Google Drive link on the team's page."
+msgstr "ARICA-2 のカメラ画像は、ARICA-2 チーム（青山学院大学）が公開している Python プログラムで復元します。このプログラムは FBSAT59 には含まれていません。ここで一度ダウンロードすれば、受信したパケットを FBSAT59 がそのプログラムで処理します。Python のインストールは不要です。\n\nダウンロード元は、チームのページにある Google Drive のリンクです。"
+
+msgid "Choose file…"
+msgstr "ファイルを指定…"
+
+msgid "Open the team's page"
+msgstr "チームのページを開く"
+
+msgid "Installed: {path}"
+msgstr "インストール済み: {path}"
+
+msgid "The installed file has changed. Download it or choose it again."
+msgstr "インストール済みのファイルが変更されています。ダウンロードするか、指定し直してください。"
+
+msgid "Not installed."
+msgstr "未インストールです。"
+
+msgid "Download failed: {error}\nDownload it from the team's page and use Choose file…."
+msgstr "ダウンロードに失敗しました: {error}\nチームのページからダウンロードして「ファイルを指定…」を使ってください。"
+
+msgid "Could not install: {error}"
+msgstr "インストールできませんでした: {error}"
+
+msgid "This file is not the version FBSAT59 was checked with. FBSAT59 will run it on this computer, so use it only if it comes from the team's page.\n\nSHA-256: {digest}\n\nUse this file?"
+msgstr "このファイルは、FBSAT59 で確認した版と異なります。FBSAT59 はこのファイルをこのコンピューターで実行するので、チームのページから入手した場合だけ使ってください。\n\nSHA-256: {digest}\n\nこのファイルを使いますか？"

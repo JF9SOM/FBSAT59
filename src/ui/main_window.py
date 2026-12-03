@@ -1674,6 +1674,7 @@ class MainWindow(QMainWindow):
             help_menu.addAction(_("SatDump…"), self._on_satdump_help)
             help_menu.addAction(_("gr-satellites Installation…"), self._on_gr_satellites_help)
             help_menu.addAction(_("CW Model Installation…"), self._on_cw_model_help)
+            help_menu.addAction(_("ARICA-2 Image Program…"), self._on_arica2_program_help)
             help_menu.addSeparator()
             help_menu.addAction(_("About"), self._on_about)
             help_menu.addAction(_("GitHub"), self._on_github)
@@ -3955,6 +3956,12 @@ class MainWindow(QMainWindow):
 
         dlg = CwModelDialog(self)
         dlg.exec()
+
+    def _on_arica2_program_help(self) -> None:
+        """Open the Help > ARICA-2 Image Program… dialog."""
+        from ui.arica2_program_dialog import Arica2ProgramDialog
+
+        Arica2ProgramDialog(self._conn, self).exec()
 
     def _on_satdump_help(self) -> None:
         """Open the Help > SatDump… dialog."""

@@ -394,6 +394,9 @@ jobs:
           export LD_LIBRARY_PATH=/opt/hamlib/4.7/lib:${LD_LIBRARY_PATH}
           PYTHONPATH=src pyinstaller scripts/fbsat59.spec --noconfirm
 
+      - name: Smoke test the ARICA-2 image program runner
+        run: python scripts/smoke_arica2_runner.py dist/fbsat59/fbsat59
+
       - name: Create AppImage
         env:
           GH_TOKEN: ${{ github.token }}
@@ -1077,6 +1080,10 @@ jobs:
           Write-Host "=== dist after PyInstaller: $count files ==="
           if ($count -eq 0) { throw "PyInstaller produced empty dist" }
 
+      - name: Smoke test the ARICA-2 image program runner
+        shell: pwsh
+        run: python scripts/smoke_arica2_runner.py dist\fbsat59\fbsat59.exe
+
       - name: Build NSIS installer
         shell: pwsh
         run: |
@@ -1632,6 +1639,9 @@ jobs:
         run: |
           echo "${{ steps.ver.outputs.version }}" > src/version.txt
           PYTHONPATH=src pyinstaller scripts/fbsat59.spec --noconfirm
+
+      - name: Smoke test the ARICA-2 image program runner
+        run: python scripts/smoke_arica2_runner.py dist/FBSAT59.app/Contents/MacOS/fbsat59
 
       - name: Create DMG
         run: bash scripts/build-dmg.sh

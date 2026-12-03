@@ -322,6 +322,14 @@ if len(sys.argv) >= 5 and sys.argv[1] == "--_fbsat59_rotator_probe":
         print(_json_rotprobe.dumps({"ok": False, "error": str(_rotprobe_exc)}), flush=True)
     sys.exit(0)
 
+# ARICA-2 picture reconstruction worker (all platforms). Runs the program the user
+# downloaded from the satellite team in a separate process; a frozen build has no
+# other Python interpreter, so it starts itself with this flag.
+if len(sys.argv) >= 2 and sys.argv[1] == "--_fbsat59_arica2_restore":
+    from comms.arica2.script_runner import main as _arica2_restore_main
+
+    sys.exit(_arica2_restore_main(sys.argv[2:]))
+
 if sys.platform == "linux":
     _pyver = f"{sys.version_info.major}.{sys.version_info.minor}"
     _HAMLIB_SITE = f"/opt/hamlib/4.7/lib/python{_pyver}/site-packages"

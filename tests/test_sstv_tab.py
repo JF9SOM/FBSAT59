@@ -1449,3 +1449,25 @@ def test_erminaz_fast_decode_feeds_frames_to_the_ssdv_decoder(
             job.frame_found.emit(frame)
     assert tab._ssdv_frames == 2
     assert tab._ssdv_packets == 2
+
+
+# ---------------------------------------------------- ARICA-2 camera pictures
+
+
+def test_arica2_bar_stores_picture_packets_only_when_arica2_is_picked(
+    tab: SstvTab, conn: sqlite3.Connection
+) -> None:
+    conn.execute("CREATE TABLE satellites (norad_cat_id INTEGER, name TEXT)")
+    conn.execute("INSERT INTO satellites VALUES (68796, 'ARICA-2')")
+    frame = ((20 << 16) | (3 << 5)).to_bytes(3, "big") + bytes([0x11]) * 97
+    panel = tab._arica2_panel
+    assert panel is not None
+    assert panel.isHidden()  # SSTV mode
+    tab._mode_combo.setCurrentText("SSDV (AX.25)")
+    assert not panel.isHidden()
+    assert tab._baud_combo.currentData() == "4800"
+    tab._on_ax25_frame(frame)
+    assert panel.store.ids() == [3]
+    tab._mode_combo.setCurrentText("SSTV")
+    assert panel.isHidden()
+    panel.shutdown()

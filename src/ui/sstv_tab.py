@@ -50,6 +50,7 @@ from comms.aprs.engine import (
     get_aprs_engine,
     resolve_ax25_modem,
 )
+from comms.arica2.image_restore import ARICA2_NORADS
 from comms.sstv.csv_import import CsvExtract, extract_from_csv
 from comms.sstv.file_decoder import SOUNDFILE_AVAILABLE, load_audio_mono
 from comms.sstv.packet_store import (
@@ -66,6 +67,7 @@ from comms.sstv.ssdv import (
     format_hex_line,
 )
 from i18n import _
+from ui.arica2_image_panel import Arica2ImagePanel
 from ui.sat_search_dialog import SatSearchDialog
 
 # Thumbnail size for history list
@@ -298,6 +300,9 @@ class SstvTab(QWidget):
         )
         self._norad: int = 0  # satellite of the selected transmitter (0: unknown)
         self._csv_worker: _CsvExtractWorker | None = None
+        # ARICA-2 camera pictures (bar shown while ARICA-2 is picked in SSDV (AX.25))
+        self._arica2_panel: Arica2ImagePanel | None = None
+        self._arica2_items: dict[int, _ThumbnailItem] = {}  # image set -> history item
         self._fast_job: Any | None = None  # IQ-file decode worker (Speed "Fast")
         self._active_group: dict[str, int] = {}  # packet kind -> group the decoder holds
         self._audio_active: bool = False  # soundcard RX subscribed via AudioDeviceManager
@@ -448,6 +453,12 @@ class SstvTab(QWidget):
         top.addWidget(self._auto_save_cb)
 
         root.addLayout(top)
+
+        if hasattr(self._conn, "execute"):
+            self._arica2_panel = Arica2ImagePanel(self._conn, self)
+            self._arica2_panel.image_restored.connect(self._on_arica2_image)
+            self._arica2_panel.hide()
+            root.addWidget(self._arica2_panel)
 
         # ── main splitter: image | history ───────────────────────────────
         splitter = QSplitter(Qt.Orientation.Horizontal)
@@ -626,6 +637,7 @@ class SstvTab(QWidget):
         bottom.addStretch()  # the buttons sit at the left edge
 
         root.addLayout(bottom)
+        self._update_arica2_panel()
 
     # ------------------------------------------------------------------ #
     # Signal wiring
@@ -738,6 +750,7 @@ class SstvTab(QWidget):
             idx = self._baud_combo.findData(detect_modem_for_transmitter(xpdr))
             if idx >= 0 and idx != self._baud_combo.currentIndex():
                 self._baud_combo.setCurrentIndex(idx)
+        self._update_arica2_panel()
         # a different transponder can mean a different AX.25 baud rate
         self._apply_ssdv_baud()
 
@@ -857,6 +870,48 @@ class SstvTab(QWidget):
         if norad is not None:
             self._save_last_satellite(int(norad))
             self.satellite_selected.emit(int(norad))
+        self._update_arica2_panel()
+
+    # ------------------------------------------------------------------ #
+    # ARICA-2 camera pictures
+    # ------------------------------------------------------------------ #
+
+    def _arica2_active(self) -> bool:
+        """True while ARICA-2 is the satellite picked in SSDV (AX.25) mode."""
+        return (
+            self._mode_combo.currentText() == _MODE_SSDV
+            and self._sat_combo.currentData() in ARICA2_NORADS
+        )
+
+    def _update_arica2_panel(self) -> None:
+        """Show the ARICA-2 bar when it applies; offer the program the first time."""
+        panel = self._arica2_panel
+        if panel is None or not hasattr(self, "_view_tabs"):
+            return
+        active = self._arica2_active()
+        panel.setVisible(active)
+        if not active:
+            return
+        # ARICA-2 sends at 4800 baud; its listed transmitters do not all say so
+        idx = self._baud_combo.findData("4800")
+        if idx >= 0 and idx != self._baud_combo.currentIndex():
+            self._baud_combo.setCurrentIndex(idx)
+        panel.refresh()
+        panel.schedule_offer()
+
+    def _on_arica2_image(self, picture: QImage, image_set: int) -> None:
+        """Show a rebuilt ARICA-2 picture; one history entry per picture, kept up to date."""
+        self._current_image = picture
+        self._view_tabs.setCurrentWidget(self._image_page)
+        self._show_scaled(picture)
+        old = self._arica2_items.pop(image_set, None)
+        if old is not None:
+            row = self._history_list.row(old)
+            if row >= 0:
+                self._history_list.takeItem(row)
+        item = _ThumbnailItem(picture, f"ARICA-2\n#{image_set}")
+        self._history_list.addItem(item)
+        self._arica2_items[image_set] = item
 
     def _on_sat_search_clicked(self) -> None:
         """Pick a satellite from a searchable list of what the combo offers."""
@@ -884,6 +939,7 @@ class SstvTab(QWidget):
             self._sat_combo.setCurrentIndex(idx)
             self._sat_combo.blockSignals(False)
             self._save_last_satellite(norad)
+            self._update_arica2_panel()
 
     def _refresh_input_source(self) -> None:
         if self._sdr_connected:
@@ -1515,6 +1571,8 @@ class SstvTab(QWidget):
         """A live AX.25 (or bare HDLC) frame: show it as hex, feed any SSDV packet in it."""
         self._raw_edit.append_frame(raw)
         self._ssdv_frames += 1
+        if self._arica2_panel is not None and self._arica2_active():
+            self._arica2_panel.add_frame(raw)
         self._feed_standard_ssdv(raw, self._norad)
         self._update_raw_count()
 
@@ -1545,6 +1603,11 @@ class SstvTab(QWidget):
         frames = extract_hex_frames(self._raw_edit.toPlainText())
         if not frames:
             self._status_label.setText(_("No hex frames found in the text."))
+            return
+        if self._arica2_panel is not None and self._arica2_active():
+            for frame in frames:
+                self._arica2_panel.add_frame(frame)
+            self._arica2_panel.restore_now()
             return
         gr_mode = self._mode_combo.currentText() == _MODE_GR_SSDV
         decoder = self._ensure_gr_decoder() if gr_mode else self._ensure_ssdv_decoder()
@@ -1686,6 +1749,7 @@ class SstvTab(QWidget):
         now = self._sat_combo.currentData()
         if now is not None and now != previous and now != self._norad:
             self._announce_restored_satellite()
+        self._update_arica2_panel()
         if mode_text == _MODE_SSTV:
             self._view_tabs.setCurrentWidget(self._image_page)
             self._start_decoder()
@@ -1857,6 +1921,8 @@ class SstvTab(QWidget):
             if decoder is not None:
                 decoder.flush()  # decode what is buffered
         self._active_group.clear()
+        if self._arica2_panel is not None and self._arica2_active():
+            self._arica2_panel.restore_now()  # the whole recording is in
         self._status_label.setText(
             _("Decoded {dur} s of recording in {el} s — {n} frame(s)").format(
                 dur=round(duration_s), el=round(elapsed_s, 1), n=frames
@@ -2119,6 +2185,8 @@ class SstvTab(QWidget):
     def closeEvent(self, event: Any) -> None:
         self._stop_decoder()  # also calls _disconnect_audio_source -> _stop_soundcard_capture
         self._stop_ssdv()
+        if self._arica2_panel is not None:
+            self._arica2_panel.shutdown()
         if self._csv_worker is not None:
             self._csv_worker.wait(5000)
         if self._file_decode_worker is not None:
