@@ -9083,8 +9083,11 @@ msgstr "プログラムはまだ実行されていません。"
 msgid "ARICA-2 camera pictures are rebuilt by a Python program published by the ARICA-2 team (Aoyama Gakuin University). It is not part of FBSAT59: download it here once, and FBSAT59 runs it on the packets you receive. No Python installation is needed.\n\nThe download comes from the Google Drive link on the team's page."
 msgstr "ARICA-2 のカメラ画像は、ARICA-2 チーム（青山学院大学）が公開している Python プログラムで復元します。このプログラムは FBSAT59 には含まれていません。ここで一度ダウンロードすれば、受信したパケットを FBSAT59 がそのプログラムで処理します。Python のインストールは不要です。\n\nダウンロード元は、チームのページにある Google Drive のリンクです。"
 
-msgid "Choose file…"
-msgstr "ファイルを指定…"
+msgid "Download and Install"
+msgstr "ダウンロードしてインストール"
+
+msgid "Install from File…"
+msgstr "ファイルからインストール…"
 
 msgid "Open the team's page"
 msgstr "チームのページを開く"
@@ -9092,14 +9095,14 @@ msgstr "チームのページを開く"
 msgid "Installed: {path}"
 msgstr "インストール済み: {path}"
 
-msgid "The installed file has changed. Download it or choose it again."
-msgstr "インストール済みのファイルが変更されています。ダウンロードするか、指定し直してください。"
+msgid "The installed file has changed. Download it again or install it from a file."
+msgstr "インストール済みのファイルが変更されています。もう一度ダウンロードするか、ファイルからインストールしてください。"
 
 msgid "Not installed."
 msgstr "未インストールです。"
 
-msgid "Download failed: {error}\nDownload it from the team's page and use Choose file…."
-msgstr "ダウンロードに失敗しました: {error}\nチームのページからダウンロードして「ファイルを指定…」を使ってください。"
+msgid "Download failed: {error}\nDownload it from the team's page and use Install from File…."
+msgstr "ダウンロードに失敗しました: {error}\nチームのページからダウンロードして「ファイルからインストール…」を使ってください。"
 
 msgid "Could not install: {error}"
 msgstr "インストールできませんでした: {error}"

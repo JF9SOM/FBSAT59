@@ -4828,7 +4828,7 @@ ARICA-2 の画像は要求に応じて番号付きパケット（Packet ID 1〜3
 | `comms/arica2/image_restore.py` | プログラムの取得・検査・承認 SHA-256、パケット抽出と蓄積（`arica2_image_packets`、画像ごとの `image_set`）、KISS 書き出し、別プロセス実行 |
 | `comms/arica2/script_runner.py` | 子プロセス側（標準ライブラリのみ）。プログラム先頭の `downlink_data_path` / `result_save_dir` の行を**メモリ上で**差し替えて実行し、print をログへ |
 | `ui/arica2_image_panel.py` | SSDV (AX.25) で ARICA-2 を選んだときのバー。最後の新規パケットの 5 秒後と高速 IQ 復号の完了時に自動復元 |
-| `ui/arica2_program_dialog.py` | Help > ARICA-2 Image Program…。未確認の内容は SHA-256 を示して承諾を求める |
+| `ui/arica2_program_dialog.py` | Help > ARICA-2 Image Program…（ボタンは Download and Install / Install from File… / Open the team's page）。未確認の内容は SHA-256 を示して承諾を求める |
 
 - 配布版は `main.py` が `--_fbsat59_arica2_restore` で自分自身を子プロセス起動する。プログラムが import する
   モジュールは PyInstaller が検出できないので `scripts/fbsat59.spec` の `hiddenimports` に明記し、CI の

@@ -69,10 +69,10 @@ class Arica2ProgramDialog(QDialog):
         layout.addWidget(self._status)
 
         buttons = QHBoxLayout()
-        self._download_btn = QPushButton(_("Download"))
+        self._download_btn = QPushButton(_("Download and Install"))
         self._download_btn.clicked.connect(self.download)
         buttons.addWidget(self._download_btn)
-        choose = QPushButton(_("Choose file…"))
+        choose = QPushButton(_("Install from File…"))
         choose.clicked.connect(self._on_choose)
         buttons.addWidget(choose)
         page = QPushButton(_("Open the team's page"))
@@ -89,7 +89,7 @@ class Arica2ProgramDialog(QDialog):
         if restore.is_ready(self._conn):
             text = _("Installed: {path}").format(path=restore.program_path())
         elif restore.installed_sha256() is not None:
-            text = _("The installed file has changed. Download it or choose it again.")
+            text = _("The installed file has changed. Download it again or install it from a file.")
         else:
             text = _("Not installed.")
         self._status.setText(text)
@@ -120,7 +120,8 @@ class Arica2ProgramDialog(QDialog):
         self._refresh()
         self._status.setText(
             _(
-                "Download failed: {error}\nDownload it from the team's page and use Choose file…."
+                "Download failed: {error}\n"
+                "Download it from the team's page and use Install from File…."
             ).format(error=message)
         )
 
