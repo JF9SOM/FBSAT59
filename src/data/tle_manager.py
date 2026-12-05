@@ -607,6 +607,35 @@ class TLEManager:
         self._satnogs_bulk_cache = (now, by_norad)
         return by_norad
 
+    def _newest_bulk_record(
+        self,
+        bulk: dict[int, dict[str, Any]],
+        norad_ids: tuple[int | None, ...],
+        name: str,
+    ) -> dict[str, Any] | None:
+        """Return the bulk-dump record with the newest epoch among *norad_ids*.
+
+        A migrated satellite can be listed by SATNOGS under its former number,
+        its current one, or both, and which of them is kept up to date changes
+        over time (UNNE-1B: 98205 disappeared and only 101101 remains). Records
+        without TLE lines are ignored; unparseable ones are used only when
+        nothing else exists, so the caller still reports the parse error.
+        """
+        best: dict[str, Any] | None = None
+        best_epoch: datetime | None = None
+        for norad_id in norad_ids:
+            record = bulk.get(norad_id) if norad_id is not None else None
+            if not record or "tle1" not in record:
+                continue
+            try:
+                sat = EarthSatellite(str(record["tle1"]), str(record["tle2"]), name, self._ts)
+                epoch: datetime | None = sat.epoch.utc_datetime()
+            except Exception:
+                epoch = None
+            if best is None or (epoch is not None and (best_epoch is None or epoch > best_epoch)):
+                best, best_epoch = record, epoch
+        return best
+
     def _apply_no_tle_hide_or_grace(
         self,
         norad: int,
@@ -1360,9 +1389,9 @@ class TLEManager:
         # Satellites migrated from a provisional (>=90000) ID retain
         # satnogs_source_id pointing at the old ID, and SATNOGS's bulk dump
         # can keep serving the TLE keyed by that old ID for a long time after
-        # migration (observed for ARICA-2 / NORAD 68796, 2026-07-12) —
-        # queried by satnogs_source_id when present, mirroring the routing
-        # already used for transmitter sync in sync_from_satnogs().
+        # migration (observed for ARICA-2 / NORAD 68796, 2026-07-12) — or
+        # drop the old ID altogether (UNNE-1B, 98205 -> 101101, 2026-12-05), so
+        # both IDs are looked up and the newer TLE wins (_newest_bulk_record()).
         # ORDER BY prioritizes satellites with no TLE at all (t.fetched_at IS
         # NULL, sorts first since SQLite treats NULL < any value and the
         # boolean expression evaluates NULL as 0), then the ones with just a
@@ -1507,9 +1536,8 @@ class TLEManager:
                 for norad, (name, status, nrs, source_id, _tle_group, _had_tle) in list(
                     remaining.items()
                 ):
-                    query_id = source_id if source_id is not None else norad
-                    record = bulk.get(query_id)
-                    if not record or "tle1" not in record:
+                    record = self._newest_bulk_record(bulk, (source_id, norad), name)
+                    if record is None:
                         self._apply_no_tle_hide_or_grace(norad, status, nrs, now, stats)
                         continue
 

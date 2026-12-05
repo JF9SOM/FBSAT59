@@ -344,6 +344,47 @@ class TestFetchActiveTlesSatnogsSourceIdRouting:
         assert row["line1"] == _LINE1
         assert row["line2"] == _LINE2
 
+    @pytest.mark.parametrize(
+        ("records", "expected_epoch_day"),
+        [
+            # SATNOGS dropped the former number (UNNE-1B, 2026-12-05).
+            ([(101101, "26338")], "26338"),
+            # Both are listed: the newer one wins, whichever number it is under.
+            ([(98205, "26324"), (101101, "26338")], "26338"),
+            ([(98205, "26338"), (101101, "26324")], "26338"),
+        ],
+    )
+    def test_uses_the_newer_tle_of_both_ids(
+        self,
+        db: sqlite3.Connection,
+        records: list[tuple[int, str]],
+        expected_epoch_day: str,
+    ) -> None:
+        db.execute(
+            "INSERT INTO satellites (norad_cat_id, name, status, is_hidden, satnogs_source_id)"
+            " VALUES (101101, 'UNNE-1B', 'alive', 0, 98205)"
+        )
+        db.commit()
+
+        mgr = TLEManager(db)
+        bulk = [
+            _bulk_record(norad, _LINE1[:18] + day + _LINE1[23:], _LINE2, "UNNE-1B")
+            for norad, day in records
+        ]
+        mock_client = AsyncMock()
+        mock_client.stream = MagicMock(
+            side_effect=_stream_items(_group_active_resp(), _satnogs_bulk_resp(bulk))
+        )
+
+        with _patched_client(mock_client) as mock_cls, patch.object(mgr, "_log_sync"):
+            _wire_mock_client(mock_cls, mock_client)
+            stats = asyncio.run(mgr.fetch_active_tles())
+
+        assert stats["no_tle"] == 0
+        row = db.execute("SELECT line1 FROM tle_data WHERE norad_cat_id = 101101").fetchone()
+        assert row is not None
+        assert row["line1"][18:23] == expected_epoch_day
+
     def test_falls_back_to_own_norad_id_when_no_source_id(self, db: sqlite3.Connection) -> None:
         db.execute(
             "INSERT INTO satellites (norad_cat_id, name, status, is_hidden)"
