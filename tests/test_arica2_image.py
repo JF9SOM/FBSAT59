@@ -13,6 +13,7 @@ import pytest
 from PySide6.QtGui import QColor, QImage
 from pytestqt.qtbot import QtBot
 
+from comms.aprs.parser import decode_ax25
 from comms.arica2 import image_restore as restore
 from comms.arica2 import script_runner
 from comms.telemetry.frame_export import kiss_line
@@ -59,6 +60,27 @@ def test_packet_id_accepts_only_picture_packets() -> None:
     assert restore.packet_id(_frame(1020)) is None  # the other numbered downlink
     assert restore.packet_id(_frame(5, spr=1)) is None
     assert restore.packet_id(_frame(5)[:40]) is None
+
+
+def test_picture_bytes_that_parse_as_ax25_are_kept() -> None:
+    # Data chosen so that the AX.25 parser accepts the frame (UI control byte at the
+    # place it looks), while the "callsigns" are not callsigns
+    frame = bytearray(_frame(91, fill=0x00))
+    frame[13] = 0x01  # end of the address field
+    frame[14] = 0x03  # UI control
+    assert decode_ax25(bytes(frame)) is not None
+    assert restore.packet_id(bytes(frame)) == 91
+
+
+def test_real_ax25_frames_are_not_picture_packets() -> None:
+    def address(call: str, last: int) -> bytes:
+        return bytes(ord(c) << 1 for c in call.ljust(6)) + bytes([0x60 | last])
+
+    # A digit-first callsign leaves the first bit clear, like a picture packet
+    header = address("7J1AAA", 0) + address("JS1YSD", 1) + b"\x03\xf0"
+    frame = header.ljust(100, b"A")
+    assert not frame[0] & 0x80
+    assert restore.packet_id(frame) is None
 
 
 def test_store_keeps_one_copy_per_id_and_separates_pictures(conn: sqlite3.Connection) -> None:

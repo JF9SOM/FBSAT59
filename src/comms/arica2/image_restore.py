@@ -52,6 +52,7 @@ _MAX_SCRIPT_BYTES = 2_000_000
 _RUN_TIMEOUT_S = 120
 _IMAGE_SET_KEY = "arica2_image_set"
 _APPROVED_KEY = "arica2_restore_program_sha256"
+_CALLSIGN_RE = re.compile(r"[A-Z0-9]{1,6}(-\d{1,2})?")
 
 IMAGE_NAME = "decode_result.jpg"
 _OUTPUTS = (IMAGE_NAME, "img_analyzed.png", "decode_result.csv", "Arranged_JPEG.txt")
@@ -142,9 +143,21 @@ def packet_id(frame: bytes) -> int | None:
     if not _MIN_LEN <= len(frame) <= _MAX_LEN or frame[0] & 0x80:
         return None
     number = (frame[1] << 3) | (frame[2] >> 5)
-    if not 1 <= number <= PACKETS_PER_IMAGE or decode_ax25(frame) is not None:
+    if not 1 <= number <= PACKETS_PER_IMAGE or _is_ax25(frame):
         return None
     return number
+
+
+def _is_ax25(frame: bytes) -> bool:
+    """True if *frame* carries a real AX.25 header, with callsigns in both addresses.
+
+    The AX.25 parser alone accepts random picture bytes now and then (a real packet was
+    lost that way on 2026-12-05), so the addresses must read as callsigns too.
+    """
+    parsed = decode_ax25(frame)
+    return parsed is not None and all(
+        _CALLSIGN_RE.fullmatch(address) for address in (parsed.dest, parsed.src)
+    )
 
 
 class ImagePacketStore:
