@@ -12,8 +12,8 @@ Frame layout as the script (``ARICA-2IMG_Decode_v4.py``) reads it, FCS removed::
     bits 8-18   packet ID (1..325 for a picture)
     byte 3 on   data
 
-The length of a real picture packet has not been confirmed on the air yet; the
-script's offsets imply 100 bytes, so a small range around that is accepted.
+Real picture packets are 100 bytes (confirmed on the air, 2026-12-05); a small range
+around that is accepted.
 """
 
 from __future__ import annotations
