@@ -4458,6 +4458,40 @@ class TestFetchAllTleSourcesGuardAndFeedback:
         prov_mock.assert_awaited_once()
         assert any("Cannot connect to CelesTrak" in m for m in received)
 
+    @pytest.mark.parametrize(("unresolved", "remembered"), [(1, True), (5, False)])
+    def test_first_start_of_a_new_version_fetches_fresh_tles(
+        self, qtbot, db, tle_manager, monkeypatch, unresolved: int, remembered: bool
+    ) -> None:
+        """Both TLE fetches run despite fresh caches; the version is remembered
+        only if SATNOGS answered, so a failed run is repeated next start."""
+        from unittest.mock import AsyncMock, patch
+
+        from PySide6.QtWidgets import QApplication
+
+        w = self._make_window(qtbot, db, tle_manager)
+        monkeypatch.setattr(QApplication, "applicationVersion", staticmethod(lambda: "9.9.9"))
+        mgr = w._tle_manager
+        mgr.is_celestrak_bulk_group_reachable = AsyncMock(return_value=False)  # type: ignore[method-assign]
+        mgr.is_satnogs_reachable = AsyncMock(return_value=True)  # type: ignore[method-assign]
+        w._transmitter_manager.sync_satellite_names = AsyncMock(  # type: ignore[method-assign]
+            return_value={"updated": 0, "skipped": 0}
+        )
+        active_mock = AsyncMock(return_value={"phase2_total": 5, "phase2_unresolved": unresolved})
+        mgr.fetch_active_tles = active_mock  # type: ignore[method-assign]
+        prov_mock = AsyncMock(return_value={})
+        mgr.fetch_provisional_tles = prov_mock  # type: ignore[method-assign]
+        mgr.fetch_meteor_tles = AsyncMock(return_value={"found": 0})  # type: ignore[method-assign]
+        mgr.is_active_tle_stale = MagicMock(return_value=False)  # type: ignore[method-assign]
+        mgr.is_active_tle_retry_due = MagicMock(return_value=False)  # type: ignore[method-assign]
+        mgr.is_provisional_tle_stale = MagicMock(return_value=False)  # type: ignore[method-assign]
+
+        with patch("time.sleep"):
+            w._refresh_satellite_names_sync()
+
+        active_mock.assert_awaited_once()
+        prov_mock.assert_awaited_once()
+        assert mgr.is_new_version_for_tle_fetch("9.9.9") is not remembered
+
     def test_shows_error_naming_both_hosts_when_both_unreachable(
         self, qtbot, db, tle_manager
     ) -> None:

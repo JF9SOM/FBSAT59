@@ -190,6 +190,10 @@ TLEを取得できた時点で`tle_data`行を持ってしまい、以降は「T
 | 1万未満で TLE なし | CelesTrak に届く時は `fetch_legacy_tles()` に任せ、ブロック中は通常の猶予・非表示ルール |
 | METEOR/HRPT | `fetch_meteor_tles()` は CelesTrak で取れなかった分を SATNOGS から取る。起動時も CelesTrak の到達可否に関係なく実行 |
 
+**更新後の初回起動**: 起動時の TLE 取得は24時間（仮 ID は12時間）以内なら省略するが、アプリのバージョン
+（`app_settings` の `tle_fetch_app_version`）が変わった最初の起動では必ず両方を取り直す。SATNOGS が応答しなかった
+回は記録せず、次の起動で再試行する（ソース実行では commit ごとにバージョンが変わる）。
+
 手動 TLE ダイアログの「Fetch TLE」（`fetch_single()`。旧「Fetch from CelesTrak」）も、CelesTrak に接続できない
 ・無い時は SATNOGS の一括ダンプから取る。保存する `source` は取得元（`celestrak`/`satnogs`）で、**`manual` にしない**
 （自動更新の対象のまま。`manual` になるのは TLE 3行を貼り付けた時だけ）。自動非表示（`is_hidden=2`）の衛星は再表示する。

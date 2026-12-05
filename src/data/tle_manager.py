@@ -1091,6 +1091,29 @@ class TLEManager:
         )
         return datetime.now(UTC) - last > timedelta(hours=max_age_hours)
 
+    # ── First start of a new app version ──────────────────────────────────
+    #
+    # A new version may fetch TLEs differently (or fix a fetch that left
+    # satellites behind), so its first start fetches them regardless of the
+    # age of the last run.
+
+    def is_new_version_for_tle_fetch(self, version: str) -> bool:
+        """True if no startup TLE fetch has succeeded yet under *version*."""
+        if not version:
+            return False
+        row = self._conn.execute(
+            "SELECT value FROM app_settings WHERE key = 'tle_fetch_app_version'"
+        ).fetchone()
+        return row is None or str(row["value"]) != version
+
+    def set_tle_fetch_version(self, version: str) -> None:
+        """Remember that TLEs have been fetched under *version*."""
+        self._conn.execute(
+            "INSERT OR REPLACE INTO app_settings (key, value) VALUES ('tle_fetch_app_version', ?)",
+            (version,),
+        )
+        self._conn.commit()
+
     # ── Persisted retry marker for a blocked fetch_active_tles() run ──────
     #
     # _log_sync() always records a 'success' sync_log entry once

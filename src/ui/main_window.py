@@ -2400,7 +2400,17 @@ class MainWindow(QMainWindow):
         # — without it, is_active_tle_stale() alone would treat that run as
         # "fresh for 24h" and this startup fetch would be skipped even
         # though satellites were left unresolved.
-        if self._tle_manager.is_active_tle_stale() or self._tle_manager.is_active_tle_retry_due():
+        # The first start of a new version fetches both TLE sets regardless of
+        # when the previous version last did.
+        version = QApplication.applicationVersion()
+        new_version = self._tle_manager.is_new_version_for_tle_fetch(version)
+        active_done = False
+
+        if (
+            new_version
+            or self._tle_manager.is_active_tle_stale()
+            or self._tle_manager.is_active_tle_retry_due()
+        ):
             try:
                 active = asyncio.run(
                     self._tle_manager.fetch_active_tles(
@@ -2410,6 +2420,11 @@ class MainWindow(QMainWindow):
                     )
                 )
                 logger.info("Active TLE fetch completed: %s", active)
+                # SATNOGS answered: either nothing needed it, or it resolved something.
+                total = active.get("phase2_total", 0)
+                active_done = satnogs_ok and (
+                    total == 0 or active.get("phase2_unresolved", 0) < total
+                )
                 self._satellite_list_refresh.emit()
                 self._schedule_active_tle_retry_if_blocked(active, already_reported=set(down))
             except Exception as exc:
@@ -2430,12 +2445,15 @@ class MainWindow(QMainWindow):
         # enough for the APScheduler interval job to fire.
         if not satnogs_ok:
             logger.info("SATNOGS unreachable — skipping provisional TLE fetch")
-        elif self._tle_manager.is_provisional_tle_stale():
+        elif new_version or self._tle_manager.is_provisional_tle_stale():
             try:
                 prov = asyncio.run(
                     self._tle_manager.fetch_provisional_tles(progress_callback=_prov_progress)
                 )
                 logger.info("Provisional TLE fetch completed: %s", prov)
+                # Otherwise the next start tries again.
+                if new_version and active_done:
+                    self._tle_manager.set_tle_fetch_version(version)
             except Exception as exc:
                 logger.warning("Provisional TLE fetch failed: %s: %s", type(exc).__name__, exc)
         else:
