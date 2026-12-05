@@ -6769,10 +6769,12 @@ msgstr "📥 CSV取込…"
 #: src/ui/sstv_tab.py:607
 msgid ""
 "Extract SSDV pictures from a CSV of frames downloaded from SatNOGS DB (the "
-"satellite page's frame download). The packets are added to the Stored Images."
+"satellite page's frame download). The packets are added to the Stored Images, "
+"or to the ARICA-2 picture while ARICA-2 is picked."
 msgstr ""
 "SatNOGS DB（衛星ページのフレームのダウンロード）から取得したフレームのCSVか"
-"ら、SSDV画像を取り出します。パケットは「保存済み画像」に追加されます。"
+"ら、SSDV画像を取り出します。パケットは「保存済み画像」に追加されます。ARICA-2"
+"を選んでいるときは、ARICA-2の画像に追加されます。"
 
 #: src/ui/sstv_tab.py:896
 msgid "No audio source — connect Rig or SDR in Radio Control"
@@ -9109,3 +9111,13 @@ msgstr "インストールできませんでした: {error}"
 
 msgid "This file is not the version FBSAT59 was checked with. FBSAT59 will run it on this computer, so use it only if it comes from the team's page.\n\nSHA-256: {digest}\n\nUse this file?"
 msgstr "このファイルは、FBSAT59 で確認した版と異なります。FBSAT59 はこのファイルをこのコンピューターで実行するので、チームのページから入手した場合だけ使ってください。\n\nSHA-256: {digest}\n\nこのファイルを使いますか？"
+
+#: src/ui/sstv_tab.py
+#, python-brace-format
+msgid "No ARICA-2 picture packets were found in this file ({n} frames)."
+msgstr "このファイルにARICA-2の画像パケットは見つかりませんでした（{n}フレーム）。"
+
+#: src/ui/sstv_tab.py
+#, python-brace-format
+msgid "{frames} frames read: {packets} ARICA-2 picture packets ({new} new)."
+msgstr "{frames}フレームを読み込み: ARICA-2の画像パケット{packets}個（うち新規{new}個）。"

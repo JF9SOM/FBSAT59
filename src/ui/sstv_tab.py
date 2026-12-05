@@ -51,7 +51,7 @@ from comms.aprs.engine import (
     resolve_ax25_modem,
 )
 from comms.arica2.image_restore import ARICA2_NORADS
-from comms.sstv.csv_import import CsvExtract, extract_from_csv
+from comms.sstv.csv_import import CsvExtract, extract_from_csv, read_csv_frames
 from comms.sstv.file_decoder import SOUNDFILE_AVAILABLE, load_audio_mono
 from comms.sstv.packet_store import (
     KIND_DSLWP,
@@ -618,7 +618,7 @@ class SstvTab(QWidget):
             _(
                 "Extract SSDV pictures from a CSV of frames downloaded from SatNOGS DB "
                 "(the satellite page's frame download). The packets are added to the "
-                "Stored Images."
+                "Stored Images, or to the ARICA-2 picture while ARICA-2 is picked."
             )
         )
         self._import_csv_btn.setEnabled(self._store is not None)
@@ -1506,6 +1506,9 @@ class SstvTab(QWidget):
         )
         if not path:
             return
+        if self._arica2_panel is not None and self._arica2_active():
+            self._import_arica2_csv(self._arica2_panel, path)
+            return
         self._import_csv_btn.setEnabled(False)
         self._csv_worker = _CsvExtractWorker(path, self._norad, self)
         self._csv_worker.done.connect(self._on_csv_extracted)
@@ -1513,6 +1516,25 @@ class SstvTab(QWidget):
         self._csv_worker.finished.connect(self._on_csv_worker_finished)
         self._csv_worker.start()
         self._status_label.setText(_("Reading the CSV…"))
+
+    def _import_arica2_csv(self, panel: Arica2ImagePanel, path: str) -> None:
+        """ARICA-2 pictures are not SSDV: hand every frame of the CSV to the ARICA-2 panel."""
+        title = _("Import SatNOGS CSV")
+        try:
+            frames = read_csv_frames(path)
+        except OSError as exc:
+            self._on_csv_failed(str(exc))
+            return
+        packets, new = panel.import_frames(frames)
+        if not packets:
+            message = _("No ARICA-2 picture packets were found in this file ({n} frames).").format(
+                n=len(frames)
+            )
+        else:
+            message = _(
+                "{frames} frames read: {packets} ARICA-2 picture packets ({new} new)."
+            ).format(frames=len(frames), packets=packets, new=new)
+        QMessageBox.information(self, title, message)
 
     def _on_csv_failed(self, message: str) -> None:
         QMessageBox.warning(self, _("Import SatNOGS CSV"), message)

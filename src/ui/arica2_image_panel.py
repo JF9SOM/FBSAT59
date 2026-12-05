@@ -172,6 +172,25 @@ class Arica2ImagePanel(QWidget):
         self.refresh()
         self._timer.start()  # restarted by every new packet: runs once they stop
 
+    def import_frames(self, frames: list[bytes]) -> tuple[int, int]:
+        """Store the picture packets of a whole file and rebuild at once.
+
+        *frames* must be oldest first (the newest copy of a packet ID wins). Returns
+        ``(picture packet IDs in the frames, IDs that were not stored yet)``.
+        """
+        found: set[int] = set()
+        new = 0
+        for frame in frames:
+            outcome = self._store.add(frame)
+            if outcome is None:
+                continue
+            found.add(restore.packet_id(frame) or 0)
+            new += int(outcome == "new")
+            self._changed += int(outcome == "changed")
+        if found:
+            self.restore_now()
+        return len(found), new
+
     # ------------------------------------------------------------ restore
 
     def _on_restore_clicked(self) -> None:

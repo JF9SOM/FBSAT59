@@ -106,3 +106,11 @@ def extract_from_csv(path: str | Path, default_norad: int = 0) -> CsvExtract:
                 packets.append(CsvPacket(when, norad, kind, packet))
     packets.sort(key=lambda p: p.when)  # oldest first: the store splits reused image ids by time
     return CsvExtract(lines, frames, packets, invalid)
+
+
+def read_csv_frames(path: str | Path) -> list[bytes]:
+    """Every frame of a SatNOGS frames CSV, oldest first (for pictures that are not SSDV)."""
+    with open(path, encoding="utf-8", errors="replace") as handle:
+        parsed = [p for p in map(parse_line, handle) if p is not None]
+    parsed.sort(key=lambda p: p[0])
+    return [frame for _when, frame in parsed]

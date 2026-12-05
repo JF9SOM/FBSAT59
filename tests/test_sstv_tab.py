@@ -1116,6 +1116,40 @@ def test_csv_without_ssdv_says_so(tab: SstvTab, monkeypatch: pytest.MonkeyPatch)
     assert "No SSDV packets" in shown[0]
 
 
+def test_csv_import_feeds_the_arica2_picture(
+    tab: SstvTab, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from PySide6.QtWidgets import QFileDialog, QMessageBox
+
+    def frame(number: int, fill: int) -> str:
+        return ((20 << 16) | (number << 5)).to_bytes(3, "big").hex() + f"{fill:02x}" * 97
+
+    path = tmp_path / "frames.csv"
+    path.write_text(  # newest first, as SatNOGS gives it
+        f"2026-12-05 06:27:00|{frame(2, 0x22)}||A\n"
+        f"2026-12-05 06:26:00|{frame(2, 0x11)}||B\n"
+        f"2026-12-05 06:25:00|{frame(1, 0x11)}|123|C\n"
+        "2026-12-05 06:24:00|0102||D\n"
+    )
+    shown: list[str] = []
+    monkeypatch.setattr(
+        QMessageBox, "information", staticmethod(lambda *a, **k: shown.append(a[2]) or 0)
+    )
+    monkeypatch.setattr(
+        QFileDialog, "getOpenFileName", staticmethod(lambda *a, **k: (str(path), ""))
+    )
+    monkeypatch.setattr(SstvTab, "_arica2_active", lambda self: True)
+    tab._on_import_csv()
+    assert tab._arica2_panel is not None
+    store = tab._arica2_panel.store
+    assert store.ids() == [1, 2]
+    assert "2222" in store.kiss_text().replace(" ", "")  # the newest copy of packet 2
+    assert "4 frames read: 2 ARICA-2 picture packets (2 new)" in shown[0]
+    path.write_text("2026-12-05 06:24:00|0102||D\n")
+    tab._on_import_csv()
+    assert "No ARICA-2 picture packets" in shown[1]
+
+
 # ------------------------------------------------- saving pictures (auto and by hand)
 
 
