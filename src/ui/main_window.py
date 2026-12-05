@@ -2310,7 +2310,8 @@ class MainWindow(QMainWindow):
           4. fetch_legacy_tles() — one-time check for NORAD < 10000 satellites;
              hides those no longer tracked by CelesTrak (fast no-op after first run)
           5. fetch_meteor_tles() — individual CATNR check for METEOR/HRPT satellites
-             CelesTrak has dropped from its curated group listings (e.g. NOAA 18/19)
+             CelesTrak has dropped from its curated group listings (e.g. NOAA 18/19),
+             falling back to SATNOGS
 
         Step 2 used to run last, on the reasoning that its SATNOGS fallback could
         take 20-30 minutes so later steps shouldn't wait on it. Moved to run right
@@ -2460,16 +2461,18 @@ class MainWindow(QMainWindow):
 
         # Ensure METEOR/HRPT satellites (e.g. NOAA 18/19, retired from CelesTrak's
         # curated GROUP=WEATHER listing) have a satellites row + TLE so they appear
-        # in the main list for AOS/LOS pass prediction.
-        if celestrak_ok:
-            try:
-                meteor = asyncio.run(self._tle_manager.fetch_meteor_tles())
-                if meteor.get("found", 0) > 0:
-                    logger.info("METEOR satellite TLE check completed: %s", meteor)
-            except Exception as exc:
-                logger.warning("METEOR satellite TLE check failed: %s", exc)
-        else:
-            logger.info("CelesTrak unreachable — skipping METEOR/HRPT TLE check")
+        # in the main list for AOS/LOS pass prediction. Falls back to SATNOGS when
+        # CelesTrak is unreachable.
+        try:
+            meteor = asyncio.run(
+                self._tle_manager.fetch_meteor_tles(
+                    celestrak_reachable=celestrak_ok, satnogs_reachable=satnogs_ok
+                )
+            )
+            if meteor.get("found", 0) > 0:
+                logger.info("METEOR satellite TLE check completed: %s", meteor)
+        except Exception as exc:
+            logger.warning("METEOR satellite TLE check failed: %s", exc)
 
         if self._shutdown_flag.is_set():
             return
@@ -8018,8 +8021,7 @@ class MainWindow(QMainWindow):
     def _refresh_active_tle_sync(self) -> None:
         """APScheduler job (interval hours=24, and also the one-shot retry
         scheduled by _schedule_active_tle_retry_if_blocked()): refresh
-        regular (NORAD 10000-89999) satellite TLEs via
-        TLEManager.fetch_active_tles().
+        catalogued satellite TLEs via TLEManager.fetch_active_tles().
 
         The startup path (_refresh_satellite_names_sync()) calls fetch_active_tles()
         directly instead of through this wrapper, since it also wires up a progress

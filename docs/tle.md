@@ -171,10 +171,27 @@ SATNOGSへ問い合わせていた仮ID専用メソッド）を、この一括�
   11/20のまま止まり、IQ録音のドップラー補正が最大約7 kHzずれた（衛星は予測より約55秒早かった）
 
 `fetch_active_tles()`のPhase 2は、Phase 1後もTLEが無い、または既存TLEの`source`が`'satnogs'`
-（＝以前このPhase 2で取得したもの）の`10000-89999`衛星が対象。**`source='satnogs'`も対象に
+（＝以前このPhase 2で取得したもの）の衛星が対象（番号帯と CelesTrak 由来の TLE の扱いは次の
+「CelesTrak に接続できない環境」節）。**`source='satnogs'`も対象に
 含めるのが重要**——そうしないと、Phase 1でカバーされない衛星（ORIGAMISAT-2など）は最初に
 TLEを取得できた時点で`tle_data`行を持ってしまい、以降は「TLE行が既にある」という理由だけで
 永久にこのPhase 2から除外され、二度と更新されなくなる（下記「発覚した重大バグ」参照）。
+
+#### CelesTrak に接続できない環境（SATNOGS だけで更新する。2026-12-05）
+
+開発者の自宅回線は CelesTrak に以前からブロックされている。次の抜けがあり、実 DB で TLE が止まっていた
+（NORAD 1万未満の22機。OSCAR 7 は42日前）。
+
+| 対象 | 扱い |
+|---|---|
+| 番号帯 | Phase 2 は 1〜89999 と 10万以上（90000番台は `fetch_provisional_tles()`）。1万未満は `is_hidden=0` のみ（`fetch_legacy_tles()` が「再突入」として隠した衛星を、SATNOGS の古い TLE で復活させない） |
+| CelesTrak 由来の TLE | CelesTrak がブロック中、または48時間以上 CelesTrak が更新していなければ照会（`_CELESTRAK_STALE_AFTER`）。**SATNOGS の元期が新しい時だけ置き換える** |
+| SATNOGS に無い衛星 | CelesTrak 由来の TLE を持つなら非表示化も猶予マークもしない |
+| 1万未満で TLE なし | CelesTrak に届く時は `fetch_legacy_tles()` に任せ、ブロック中は通常の猶予・非表示ルール |
+| METEOR/HRPT | `fetch_meteor_tles()` は CelesTrak で取れなかった分を SATNOGS から取る。起動時も CelesTrak の到達可否に関係なく実行 |
+
+手動 TLE ダイアログの「Fetch from CelesTrak」（`fetch_single()`）は CelesTrak のみ（結果は `manual` になり
+自動更新が止まるので、フォールバックは付けていない）。
 
 保存時の`source`は`'satnogs'`固定（実際にはCelesTrakが最初に発見した衛星がPhase 1側で既に
 `'celestrak'`として保存されているため、Phase 2に来る時点でSATNOGS由来のデータであることが

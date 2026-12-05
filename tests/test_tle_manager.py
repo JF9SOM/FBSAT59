@@ -203,8 +203,8 @@ class TestFetchActiveTlesPhase1UsesGroupActive:
             " (norad_cat_id, name, line1, line2, epoch, source, tle_group, fetched_at,"
             "  quality_score)"
             " VALUES (25544, 'ISS', ?, ?, '2026-06-26T21:51:46+00:00', 'celestrak',"
-            "  'stations', '2026-06-27T07:34:09+00:00', 'poor')",
-            (_LINE1, _LINE2),
+            "  'stations', ?, 'poor')",
+            (_LINE1, _LINE2, datetime.now(UTC).isoformat()),
         )
         db.commit()
 
@@ -532,8 +532,8 @@ class TestFetchActiveTlesPhase2RefreshesStaleSatnogsTles:
             " (norad_cat_id, name, line1, line2, epoch, source, tle_group, fetched_at,"
             "  quality_score)"
             " VALUES (25544, 'ISS', ?, ?, '2026-06-26T21:51:46+00:00', 'celestrak',"
-            "  'stations', '2026-06-27T07:34:09+00:00', 'poor')",
-            (_LINE1, _LINE2),
+            "  'stations', ?, 'poor')",
+            (_LINE1, _LINE2, datetime.now(UTC).isoformat()),
         )
         db.commit()
 
@@ -735,8 +735,8 @@ class TestFetchActiveTlesRevivesAutoHiddenSatellites:
         )
         db.execute(
             "INSERT INTO tle_data (norad_cat_id, name, line1, line2, source, fetched_at)"
-            " VALUES (68796, 'ARICA-2', ?, ?, 'celestrak', '2026-08-01T00:00:00+00:00')",
-            (_LINE1, _LINE2),
+            " VALUES (68796, 'ARICA-2', ?, ?, 'celestrak', ?)",
+            (_LINE1, _LINE2, datetime.now(UTC).isoformat()),
         )
         db.execute(
             "INSERT INTO satellites (norad_cat_id, name, status, is_hidden)"
@@ -845,8 +845,8 @@ class TestFetchActiveTlesProgressCallback:
             " (norad_cat_id, name, line1, line2, epoch, source, tle_group, fetched_at,"
             "  quality_score)"
             " VALUES (25544, 'ISS', ?, ?, '2026-06-26T21:51:46+00:00', 'celestrak',"
-            "  'stations', '2026-06-27T07:34:09+00:00', 'poor')",
-            (_LINE1, _LINE2),
+            "  'stations', ?, 'poor')",
+            (_LINE1, _LINE2, datetime.now(UTC).isoformat()),
         )
         db.commit()
 
@@ -1897,3 +1897,127 @@ class TestActiveTleRetryAfterPersistence:
         retrieved = restarted_mgr.get_active_tle_retry_after()
         assert retrieved is not None
         assert abs((retrieved - due_at).total_seconds()) < 1
+
+
+def _add_satellite(
+    db: sqlite3.Connection,
+    norad: int,
+    tle_epoch: str | None = None,
+    status: str = "unknown",
+    is_hidden: int = 0,
+    fetched_at: str = "2026-06-27T07:34:09+00:00",
+) -> None:
+    """Insert a satellite, with a CelesTrak-sourced TLE if *tle_epoch* is given."""
+    db.execute(
+        "INSERT INTO satellites (norad_cat_id, name, status, is_hidden) VALUES (?, 'SAT', ?, ?)",
+        (norad, status, is_hidden),
+    )
+    if tle_epoch is not None:
+        db.execute(
+            "INSERT INTO tle_data (norad_cat_id, name, line1, line2, epoch, source, fetched_at)"
+            " VALUES (?, 'SAT', ?, ?, ?, 'celestrak', ?)",
+            (norad, _LINE1, _LINE2, tle_epoch, fetched_at),
+        )
+    db.commit()
+
+
+def _run_active(mgr: TLEManager, *responses: Any, **kwargs: Any) -> dict[str, int]:
+    """Run fetch_active_tles() against the given HTTP responses."""
+    mock_client = AsyncMock()
+    mock_client.stream = MagicMock(side_effect=_stream_items(*responses))
+    with _patched_client(mock_client) as mock_cls, patch.object(mgr, "_log_sync"):
+        _wire_mock_client(mock_cls, mock_client)
+        return asyncio.run(mgr.fetch_active_tles(**kwargs))
+
+
+class TestSatnogsOnlyUpdates:
+    """With CelesTrak unreachable (or not covering a satellite), SATNOGS alone
+    must keep every satellite's TLE current."""
+
+    @pytest.mark.parametrize("norad", [7530, 25544, 101101])
+    def test_stale_celestrak_tle_is_replaced_by_a_newer_one(
+        self, db: sqlite3.Connection, norad: int
+    ) -> None:
+        _add_satellite(db, norad, tle_epoch="2026-06-01T00:00:00+00:00")
+        _run_active(
+            TLEManager(db),
+            _group_active_resp(),
+            _satnogs_bulk_resp([_bulk_record(norad, _LINE1, _LINE2, "SAT")]),
+        )
+        row = db.execute("SELECT source FROM tle_data WHERE norad_cat_id = ?", (norad,)).fetchone()
+        assert row["source"] == "satnogs"
+
+    def test_an_older_satnogs_tle_does_not_replace_a_celestrak_one(
+        self, db: sqlite3.Connection
+    ) -> None:
+        _add_satellite(db, 25544, tle_epoch="2026-12-01T00:00:00+00:00")
+        _run_active(
+            TLEManager(db),
+            _satnogs_bulk_resp([_bulk_record(25544, _LINE1, _LINE2, "SAT")]),
+            celestrak_reachable=False,
+        )
+        row = db.execute("SELECT source FROM tle_data WHERE norad_cat_id = 25544").fetchone()
+        assert row["source"] == "celestrak"
+
+    @pytest.mark.parametrize("norad", [7530, 25544])
+    def test_a_satellite_with_a_celestrak_tle_is_not_hidden_when_satnogs_lacks_it(
+        self, db: sqlite3.Connection, norad: int
+    ) -> None:
+        _add_satellite(db, norad, tle_epoch="2026-06-01T00:00:00+00:00")
+        stats = _run_active(TLEManager(db), _satnogs_bulk_resp([]), celestrak_reachable=False)
+        row = db.execute(
+            "SELECT is_hidden, tle_no_result_since FROM satellites WHERE norad_cat_id = ?", (norad,)
+        ).fetchone()
+        assert (row["is_hidden"], row["tle_no_result_since"]) == (0, None)
+        assert stats["no_tle"] == 0
+
+    def test_old_satellite_without_a_tle_gets_one_from_satnogs(
+        self, db: sqlite3.Connection
+    ) -> None:
+        _add_satellite(db, 7530)
+        _run_active(
+            TLEManager(db),
+            _satnogs_bulk_resp([_bulk_record(7530, _LINE1, _LINE2, "SAT")]),
+            celestrak_reachable=False,
+        )
+        assert db.execute("SELECT 1 FROM tle_data WHERE norad_cat_id = 7530").fetchone()
+
+    def test_old_unlisted_satellite_is_left_to_the_celestrak_check_when_reachable(
+        self, db: sqlite3.Connection
+    ) -> None:
+        _add_satellite(db, 7530)
+        _run_active(TLEManager(db), _group_active_resp(), _satnogs_bulk_resp([]))
+        row = db.execute("SELECT is_hidden FROM satellites WHERE norad_cat_id = 7530").fetchone()
+        assert row["is_hidden"] == 0
+
+    def test_hidden_old_satellite_is_not_revived(self, db: sqlite3.Connection) -> None:
+        _add_satellite(db, 7530, is_hidden=2)
+        stats = _run_active(TLEManager(db), celestrak_reachable=False)
+        assert stats["phase2_total"] == 0
+
+    @pytest.mark.parametrize("reachable", [False, None])
+    def test_meteor_satellites_fall_back_to_satnogs(
+        self, db: sqlite3.Connection, reachable: bool | None
+    ) -> None:
+        from comms.meteor.satdump import METEOR_NORAD_IDS
+
+        norad = min(METEOR_NORAD_IDS)
+        mgr = TLEManager(db)
+        mock_client = AsyncMock()
+        mock_client.get = AsyncMock(side_effect=httpx.ConnectTimeout("blocked"))
+        mock_client.stream = MagicMock(
+            side_effect=_stream_items(
+                _satnogs_bulk_resp([_bulk_record(norad, _LINE1, _LINE2, "NOAA")])
+            )
+        )
+        with _patched_client(mock_client) as mock_cls, patch.object(mgr, "_log_sync"):
+            _wire_mock_client(mock_cls, mock_client)
+            stats = asyncio.run(mgr.fetch_meteor_tles(celestrak_reachable=reachable))
+
+        assert stats["found"] == 1
+        row = db.execute(
+            "SELECT source, tle_group FROM tle_data WHERE norad_cat_id = ?", (norad,)
+        ).fetchone()
+        assert (row["source"], row["tle_group"]) == ("satnogs", "weather")
+        if reachable is False:
+            mock_client.get.assert_not_awaited()

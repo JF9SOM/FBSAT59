@@ -5003,8 +5003,8 @@ class TestRefreshSatelliteNamesSyncConnectivityCheck:
         name sync, fetch_active_tles()'s Phase 2, provisional TLEs) still
         run; fetch_active_tles() is told celestrak_reachable=False so its
         own Phase 1 doesn't retry a connection already confirmed down. Only
-        the CelesTrak-only steps (legacy/meteor TLE cleanup, the 6-group
-        bulk fetch) are skipped."""
+        the CelesTrak-only steps (legacy TLE cleanup, the 6-group bulk
+        fetch) are skipped; the METEOR check runs and falls back to SATNOGS."""
         from unittest.mock import AsyncMock, patch
 
         w = self._make_window(qtbot, db, tle_manager)
@@ -5036,7 +5036,7 @@ class TestRefreshSatelliteNamesSyncConnectivityCheck:
         w._tle_manager.is_provisional_tle_stale = MagicMock(return_value=True)  # type: ignore[method-assign]
         legacy_mock = AsyncMock()
         w._tle_manager.fetch_legacy_tles = legacy_mock  # type: ignore[method-assign]
-        meteor_mock = AsyncMock()
+        meteor_mock = AsyncMock(return_value={"found": 0})
         w._tle_manager.fetch_meteor_tles = meteor_mock  # type: ignore[method-assign]
         fetch_and_update_mock = AsyncMock()
         w._tle_manager.fetch_and_update = fetch_and_update_mock  # type: ignore[method-assign]
@@ -5060,7 +5060,7 @@ class TestRefreshSatelliteNamesSyncConnectivityCheck:
         assert active_mock.await_args.kwargs["satnogs_reachable"] is True
         prov_mock.assert_awaited_once()
         legacy_mock.assert_not_awaited()
-        meteor_mock.assert_not_awaited()
+        meteor_mock.assert_awaited_once_with(celestrak_reachable=False, satnogs_reachable=True)
         fetch_and_update_mock.assert_not_awaited()
         assert any("Cannot connect to CelesTrak" in m for m in received)
 

@@ -337,6 +337,17 @@ def _to_db_source(source_name: str) -> str:
     return _SOURCE_DB_VALUE.get(source_name, source_name)
 
 
+def _is_newer_epoch(epoch_dt: datetime, stored: str) -> bool:
+    """True if *epoch_dt* is later than the ISO epoch *stored* (or that is unreadable)."""
+    try:
+        stored_dt = datetime.fromisoformat(stored)
+    except ValueError:
+        return True
+    if stored_dt.tzinfo is None:
+        stored_dt = stored_dt.replace(tzinfo=UTC)
+    return epoch_dt > stored_dt
+
+
 def _calc_quality(epoch_dt: datetime) -> str:
     """Return the quality score based on elapsed time since the TLE epoch"""
     age = (
@@ -352,6 +363,12 @@ def _calc_quality(epoch_dt: datetime) -> str:
     elif hours < 72:
         return "fair"
     return "poor"
+
+
+# A TLE that came from CelesTrak but has not been refreshed by it for this long
+# is looked up in SATNOGS's bulk dump too (CelesTrak unreachable, or the
+# satellite is missing from the listings this app downloads).
+_CELESTRAK_STALE_AFTER = timedelta(hours=48)
 
 
 class TLEManager:
@@ -635,6 +652,13 @@ class TLEManager:
             if best is None or (epoch is not None and (best_epoch is None or epoch > best_epoch)):
                 best, best_epoch = record, epoch
         return best
+
+    def _clear_no_tle_mark(self, norad: int) -> None:
+        """Forget that no TLE could be found for *norad* (it has one)."""
+        self._conn.execute(
+            "UPDATE satellites SET tle_no_result_since = NULL WHERE norad_cat_id = ?",
+            (norad,),
+        )
 
     def _apply_no_tle_hide_or_grace(
         self,
@@ -1181,13 +1205,14 @@ class TLEManager:
         }
         now = datetime.now(UTC).isoformat()
 
-        # Visible satellites we care about (excludes the provisional 90000-99999 range)
+        # Visible satellites we care about (excludes the provisional 90000-99999 range
+        # and the negative ids of terrestrial entries)
         wanted: set[int] = {
             int(r["norad_cat_id"])
             for r in self._conn.execute(
                 "SELECT norad_cat_id FROM satellites"
                 " WHERE is_hidden = 0"
-                "   AND (norad_cat_id BETWEEN 10000 AND 89999 OR norad_cat_id > ?)",
+                "   AND (norad_cat_id BETWEEN 1 AND 89999 OR norad_cat_id > ?)",
                 (PROVISIONAL_NORAD_MAX,),
             ).fetchall()
         }
@@ -1370,11 +1395,13 @@ class TLEManager:
         # whole time, purely because its TLE already had source='celestrak'
         # from an earlier successful fetch before the block started.
         # source='manual' rows are never touched by any automated sync.
-        celestrak_source_clause = (
-            "t.source IN ('satnogs', 'celestrak')"
-            if stats["celestrak_blocked"]
-            else "t.source = 'satnogs'"
-        )
+        # A CelesTrak (or other non-manual) TLE is re-queried when CelesTrak is
+        # blocked this run, or when CelesTrak has not refreshed it for a while.
+        # SATNOGS only replaces it with a newer epoch (see below).
+        stale_before = (datetime.now(UTC) - _CELESTRAK_STALE_AFTER).isoformat()
+        other_source_clause = "t.source NOT IN ('satnogs', 'manual')"
+        if not stats["celestrak_blocked"]:
+            other_source_clause += " AND t.fetched_at < :stale_before"
         #
         # Resolved via one SATNOGS bulk request (_fetch_satnogs_bulk_tles()),
         # not a per-satellite loop — see that method's docstring for why a
@@ -1429,25 +1456,31 @@ class TLEManager:
                 int(r["satnogs_source_id"]) if r["satnogs_source_id"] else None,
                 str(r["tle_group"]) if r["tle_group"] else "amateur",
                 bool(r["had_tle"]),
+                str(r["tle_source"] or ""),
+                str(r["tle_epoch"] or ""),
             )
             for r in self._conn.execute(
                 f"""
                 SELECT s.norad_cat_id, s.name, s.status, s.tle_no_result_since,
                        s.satnogs_source_id, t.tle_group,
+                       t.source AS tle_source, t.epoch AS tle_epoch,
                        (t.norad_cat_id IS NOT NULL) AS had_tle
                 FROM satellites s
                 LEFT JOIN tle_data t ON s.norad_cat_id = t.norad_cat_id
                 WHERE s.is_hidden IN (0, 2)
                   AND s.status != 'dead'
                   AND (s.norad_cat_id BETWEEN 10000 AND 89999
-                       OR s.norad_cat_id > {PROVISIONAL_NORAD_MAX})
-                  AND (t.norad_cat_id IS NULL OR {celestrak_source_clause})
+                       OR s.norad_cat_id > {PROVISIONAL_NORAD_MAX}
+                       OR (s.norad_cat_id BETWEEN 1 AND 9999 AND s.is_hidden = 0))
+                  AND (t.norad_cat_id IS NULL OR t.source = 'satnogs'
+                       OR ({other_source_clause}))
                   AND s.norad_cat_id NOT IN (
                       SELECT satnogs_source_id FROM satellites
                       WHERE satnogs_source_id IS NOT NULL
                   )
                 ORDER BY t.fetched_at IS NOT NULL, t.fetched_at ASC
-                """
+                """,
+                {"stale_before": stale_before},
             ).fetchall()
         ]
 
@@ -1455,7 +1488,13 @@ class TLEManager:
             # norad -> (name, status, no_result_since, source_id, tle_group, had_tle)
             remaining: dict[int, tuple[str, str, str | None, int | None, str, bool]] = {
                 norad: (name, status, nrs, source_id, tle_group, had_tle)
-                for norad, name, status, nrs, source_id, tle_group, had_tle in refresh_targets
+                for norad, name, status, nrs, source_id, tle_group, had_tle, _, _ in refresh_targets
+            }
+            # norad -> (source, epoch) of TLEs that did not come from SATNOGS
+            other_source: dict[int, tuple[str, str]] = {
+                target[0]: (target[7], target[8])
+                for target in refresh_targets
+                if target[7] not in ("", "satnogs")
             }
             # Snapshotted once here (not recomputed later) so a "Fetched X/Y"
             # style status message can be built from stats alone -- `remaining`
@@ -1538,7 +1577,16 @@ class TLEManager:
                 ):
                     record = self._newest_bulk_record(bulk, (source_id, norad), name)
                     if record is None:
-                        self._apply_no_tle_hide_or_grace(norad, status, nrs, now, stats)
+                        if norad in other_source:
+                            # It already has elements from elsewhere; SATNOGS not
+                            # listing it is no reason to hide it.
+                            self._clear_no_tle_mark(norad)
+                            remaining.pop(norad)
+                        elif norad < 10000 and not _had_tle and not stats["celestrak_blocked"]:
+                            # fetch_legacy_tles() asks CelesTrak about these.
+                            remaining.pop(norad)
+                        else:
+                            self._apply_no_tle_hide_or_grace(norad, status, nrs, now, stats)
                         continue
 
                     line1: str = str(record["tle1"])
@@ -1549,6 +1597,13 @@ class TLEManager:
                     except Exception as exc:
                         logger.warning(f"SATNOGS TLE parse error {norad}: {exc}")
                         stats["errors"] += 1
+                        continue
+
+                    if norad in other_source and not _is_newer_epoch(
+                        epoch_dt, other_source[norad][1]
+                    ):
+                        self._clear_no_tle_mark(norad)
+                        remaining.pop(norad)
                         continue
 
                     _store_resolved(norad, name, line1, line2, epoch_dt)
@@ -1682,6 +1737,8 @@ class TLEManager:
     async def fetch_meteor_tles(
         self,
         progress_callback: Any = None,
+        celestrak_reachable: bool | None = None,
+        satnogs_reachable: bool | None = None,
     ) -> dict[str, int]:
         """Ensure every METEOR/HRPT satellite has a satellites row and current TLE.
 
@@ -1695,6 +1752,9 @@ class TLEManager:
         non-manual TLE has gone stale, so they always appear in the main satellite
         list (needed for AOS/LOS pass prediction) regardless of CelesTrak's group
         curation.  source='manual' TLEs are never touched.
+
+        Whatever CelesTrak does not supply (including when
+        `celestrak_reachable` is False) is taken from SATNOGS's bulk TLE dump.
 
         Returns:
             {"found": N, "skipped": N, "errors": N}
@@ -1717,9 +1777,13 @@ class TLEManager:
 
         now = datetime.now(UTC).isoformat()
         url = "https://celestrak.org/NORAD/elements/gp.php"
+        resolved: set[int] = set()
 
         async with httpx.AsyncClient(timeout=15.0, headers=DEFAULT_HEADERS) as client:
             for idx, norad in enumerate(targets):
+                if celestrak_reachable is False:
+                    stats["errors"] += len(targets)
+                    break
                 if self._celestrak_breaker.tripped:
                     logger.warning(
                         "CelesTrak already blocked this session — stopping METEOR TLE "
@@ -1762,6 +1826,7 @@ class TLEManager:
                         (norad, name, line1, line2, epoch_dt.isoformat(), now, quality),
                     )
                     stats["found"] += 1
+                    resolved.add(norad)
 
                 except (httpx.ConnectTimeout, httpx.ReadTimeout, httpx.RemoteProtocolError):
                     stats["errors"] += 1
@@ -1784,9 +1849,55 @@ class TLEManager:
                     logger.warning(f"meteor TLE parse error for {norad}: {exc}")
                     stats["errors"] += 1
 
+        unresolved = [norad for norad in targets if norad not in resolved]
+        if unresolved:
+            stats["found"] += await self._fill_meteor_tles_from_satnogs(
+                unresolved, now, satnogs_reachable
+            )
+
         self._conn.commit()
         self._log_sync("meteor-tle-check", stats)
         return stats
+
+    async def _fill_meteor_tles_from_satnogs(
+        self, norad_ids: list[int], now: str, satnogs_reachable: bool | None
+    ) -> int:
+        """Store newer SATNOGS TLEs for METEOR/HRPT satellites; return how many."""
+        bulk = await self._fetch_satnogs_bulk_tles(reachable=satnogs_reachable)
+        if bulk is None:
+            return 0
+        found = 0
+        for norad in norad_ids:
+            record = bulk.get(norad)
+            if not record or "tle1" not in record:
+                continue
+            name = str(record.get("tle0") or norad).removeprefix("0 ").strip()
+            line1, line2 = str(record["tle1"]), str(record["tle2"])
+            try:
+                epoch_dt = EarthSatellite(line1, line2, name, self._ts).epoch.utc_datetime()
+                quality = _calc_quality(epoch_dt)
+            except Exception as exc:
+                logger.warning(f"meteor SATNOGS TLE parse error for {norad}: {exc}")
+                continue
+            existing = self._conn.execute(
+                "SELECT epoch FROM tle_data WHERE norad_cat_id = ?", (norad,)
+            ).fetchone()
+            if existing and not _is_newer_epoch(epoch_dt, str(existing["epoch"] or "")):
+                continue
+            self._conn.execute(
+                "INSERT OR IGNORE INTO satellites (norad_cat_id, name, updated_at)"
+                " VALUES (?, ?, ?)",
+                (norad, name, now),
+            )
+            self._conn.execute(
+                "INSERT OR REPLACE INTO tle_data"
+                " (norad_cat_id, name, line1, line2, epoch,"
+                "  source, tle_group, fetched_at, quality_score)"
+                " VALUES (?, ?, ?, ?, ?, 'satnogs', 'weather', ?, ?)",
+                (norad, name, line1, line2, epoch_dt.isoformat(), now, quality),
+            )
+            found += 1
+        return found
 
     async def fetch_provisional_tles(
         self,

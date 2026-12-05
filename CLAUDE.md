@@ -307,8 +307,10 @@ CREATE TABLE tle_history (
 | Active TLE fallback（NORAD 10000–89999） | 24時間ごと | `active_tle_refresh` |
 | AMSAT運用状況 | 24時間ごと | `amsat_refresh` |
 | AMSAT Upcoming Satellites「In Testing」リスト | 24時間ごと | `amsat_upcoming_refresh`（2026-09-05 追加） |
-| METEOR/HRPT衛星（CelesTrakの群リストから除外された運用終了気象衛星の個別照会） | 12時間ごと | `meteor_tle_refresh`（2026-07-07 追加） |
+| METEOR/HRPT衛星（CelesTrakの群リストから除外された運用終了気象衛星の個別照会。取れない分はSATNOGS） | 12時間ごと | `meteor_tle_refresh`（2026-07-07 追加） |
 | SATNOGSトランスポンダーDB | 7日ごと | `satnogs_transmitter_refresh`（2026-07-05 追加） |
+
+CelesTrak に接続できない環境でも、全衛星の TLE は SATNOGS の一括ダンプで更新される（[docs/tle.md](docs/tle.md)「CelesTrak に接続できない環境」節）。
 
 SATNOGSトランスポンダーは**初回起動時に自動取得**。以降は7日ごとにバックグラウンドで自動再同期される
 （`satnogs_transmitter_refresh`）。より早く最新化したい場合（新規打ち上げ衛星のトランスミッタ登録直後など）は
