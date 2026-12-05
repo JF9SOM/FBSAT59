@@ -13,6 +13,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
+from data import norad_alias
+
 
 def is_ft4_transmitter(xpdr: dict[str, Any]) -> bool:
     """Match FT4 only — not generic FT8.
@@ -103,6 +105,12 @@ UNNE1B_NORADS = frozenset({98205, 101101})
 HADES_L_NORAD = 98206
 
 
+def _bundled_norad(xpdr: dict[str, Any]) -> int | None:
+    """The transmitter's satellite number as this module's constants know it."""
+    norad = xpdr.get("norad_cat_id")
+    return None if norad is None else norad_alias.original_norad(int(norad))
+
+
 def is_hades_fsk_transmitter(xpdr: dict[str, Any]) -> bool:
     """The FSK telemetry transmitter of a satellite the HADES FSK mode decodes.
 
@@ -111,7 +119,7 @@ def is_hades_fsk_transmitter(xpdr: dict[str, Any]) -> bool:
     HADES-L (98206): SatNOGS "Mode U - 800bps FSK TLM", 800 baud 2FSK bursts.
     """
     mode = (xpdr.get("mode") or "").upper()
-    norad = xpdr.get("norad_cat_id")
+    norad = _bundled_norad(xpdr)
     if norad == HADES_SA_NORAD:
         return "GENESIS" in mode and xpdr.get("baud") == 800
     if norad == HADES_L_NORAD:
@@ -179,7 +187,7 @@ def is_ax100_digi_transmitter(xpdr: dict[str, Any]) -> bool:
     and can change wording over time. The real 69912 row reads
     "Mode V/V Digipeater", which satisfies both keywords.
     """
-    if xpdr.get("norad_cat_id") not in _MARMOTSAT_NORAD_IDS:
+    if _bundled_norad(xpdr) not in _MARMOTSAT_NORAD_IDS:
         return False
     desc = (xpdr.get("description") or "").upper()
     return "MODE V" in desc or "DIGIPEATER" in desc
@@ -334,7 +342,7 @@ def is_arica2_message_box_transmitter(xpdr: dict[str, Any]) -> bool:
     "Message Exchange" one is the message box, and the quick-select picks the
     first match, so the telemetry one must not match.
     """
-    if xpdr.get("norad_cat_id") not in _ARICA2_NORAD_IDS:
+    if _bundled_norad(xpdr) not in _ARICA2_NORAD_IDS:
         return False
     desc = (xpdr.get("description") or "").upper()
     mode = (xpdr.get("mode") or "").upper()
@@ -348,7 +356,7 @@ _FORESAIL1P_NORAD_IDS = frozenset({66778, 98467})
 def is_foresail1p_digipeater_transmitter(xpdr: dict[str, Any]) -> bool:
     """Foresail-1p's amateur packet repeater: SATNOGS "Mode U/U - GMSK9k6 - Digipeater -
     Skylink" (437.125 MHz up and down). Its other transmitter is the telemetry downlink."""
-    if xpdr.get("norad_cat_id") not in _FORESAIL1P_NORAD_IDS:
+    if _bundled_norad(xpdr) not in _FORESAIL1P_NORAD_IDS:
         return False
     return "DIGIPEATER" in (xpdr.get("description") or "").upper()
 
@@ -359,7 +367,7 @@ _ERMINAZ_NORAD_IDS = frozenset({98207, 98208, 98209})
 
 def is_erminaz_digipeater_transmitter(xpdr: dict[str, Any]) -> bool:
     """ERMINAZ-2's 9k6 transmitters whose SATNOGS description names the digipeater."""
-    if xpdr.get("norad_cat_id") not in _ERMINAZ_NORAD_IDS:
+    if _bundled_norad(xpdr) not in _ERMINAZ_NORAD_IDS:
         return False
     return "DIGIPEATER" in (xpdr.get("description") or "").upper()
 

@@ -197,7 +197,8 @@ CREATE TABLE satellites (
     -- 以下はマイグレーションで追加された実列（2026-10-09 時点の実DBに合わせて追記）:
     -- is_favorite, is_hidden, satnogs_source_id（SATNOGS照会用の仮NORAD）,
     -- tle_no_result_since（TLE未取得の開始日時。30日で自動非表示）,
-    -- favorite_group（0=なし, 1..N=custom_groups.id）, satnogs_uuid
+    -- favorite_group（0=なし, 1..N=custom_groups.id）, satnogs_uuid,
+    -- former_norad_id（SATNOGSがその場で書き換える前の番号。docs/tle.md）
 );
 ```
 

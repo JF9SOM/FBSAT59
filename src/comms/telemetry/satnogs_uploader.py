@@ -32,6 +32,8 @@ from datetime import UTC, datetime
 
 import httpx
 
+from data import norad_alias
+
 logger = logging.getLogger(__name__)
 
 # Production SatNOGS DB telemetry endpoint (SiDS). The db-dev staging server
@@ -135,7 +137,8 @@ def satnogs_norad_candidates(conn: sqlite3.Connection, norad: int) -> list[int]:
 
     A satellite this app has migrated from a provisional (>= 90000) id to its real
     one is often still filed under the provisional id in the SatNOGS DB;
-    ``satellites.satnogs_source_id`` records that id. The real id comes last.
+    ``satellites.satnogs_source_id`` records that id. The real id comes after it,
+    then any other number of a satellite SatNOGS renumbered in place.
     """
     candidates: list[int] = []
     try:
@@ -146,8 +149,7 @@ def satnogs_norad_candidates(conn: sqlite3.Connection, norad: int) -> list[int]:
         row = None
     if row is not None and row[0]:
         candidates.append(int(row[0]))
-    if norad not in candidates:
-        candidates.append(norad)
+    candidates.extend(n for n in norad_alias.all_ids(norad) if n not in candidates)
     return candidates
 
 

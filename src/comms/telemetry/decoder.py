@@ -21,6 +21,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from data import norad_alias
 from i18n import _, get_language
 
 # ---------------------------------------------------------------------------
@@ -63,8 +64,10 @@ def load_format(norad: int) -> dict[str, Any] | None:
 
     Texts are chosen for the current UI language (see _localize()).
     """
-    path = _formats_dir() / f"{norad}.json"
-    if not path.exists():
+    # a renumbered satellite may only have a definition under another of its numbers
+    paths = (_formats_dir() / f"{n}.json" for n in norad_alias.all_ids(norad))
+    path = next((p for p in paths if p.exists()), None)
+    if path is None:
         return None
     try:
         with path.open(encoding="utf-8") as f:

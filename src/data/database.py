@@ -9,6 +9,8 @@ import contextlib
 import sqlite3
 from pathlib import Path
 
+from data import norad_alias
+
 SCHEMA_SQL = """
 PRAGMA journal_mode=WAL;
 PRAGMA foreign_keys=ON;
@@ -169,6 +171,8 @@ def _apply_migrations(conn: sqlite3.Connection) -> None:
         "ALTER TABLE tle_data ADD COLUMN tle_group TEXT DEFAULT 'amateur'",
         "ALTER TABLE satellites ADD COLUMN satnogs_uuid TEXT DEFAULT NULL",
         "ALTER TABLE satellites ADD COLUMN satnogs_source_id INTEGER DEFAULT NULL",
+        # the number SatNOGS used before renumbering the satellite in place
+        "ALTER TABLE satellites ADD COLUMN former_norad_id INTEGER DEFAULT NULL",
         "ALTER TABLE satellites ADD COLUMN tle_no_result_since DATETIME DEFAULT NULL",
         # favorite_group: 0 = not in any favorite group, 1..N = group id
         "ALTER TABLE satellites ADD COLUMN favorite_group INTEGER DEFAULT 0",
@@ -532,4 +536,5 @@ def init_database(db_path: Path | None = None) -> sqlite3.Connection:
     conn.executescript(SCHEMA_SQL)
     _apply_migrations(conn)
     conn.commit()
+    norad_alias.load(conn)
     return conn

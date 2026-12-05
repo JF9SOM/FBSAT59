@@ -126,6 +126,7 @@ from comms.telemetry.satnogs_uploader import (
     save_satnogs_upload_settings,
     upload_blocker,
 )
+from data import norad_alias
 from i18n import _
 from ui.sat_search_dialog import SatSearchDialog
 from ui.telemetry_files_page import TelemetryFilesPage, file_transfer_def
@@ -1211,7 +1212,10 @@ class TelemetryTab(QWidget):
                 ).fetchone()
                 if not row:
                     continue
-                idx = combo.findData(int(row["value"]))
+                saved = int(row["value"])
+                idx = combo.findData(saved)
+                if idx < 0:  # renumbered since it was saved
+                    idx = combo.findData(norad_alias.current_norad(saved))
                 if idx >= 0:
                     combo.blockSignals(True)
                     combo.setCurrentIndex(idx)
@@ -1270,7 +1274,9 @@ class TelemetryTab(QWidget):
                 # UNNE-1B's only AFSK transmitter is its FM voice repeater; its telemetry is
                 # the 200 baud HADES FSK mode's, so listing it here only misleads.
                 norads = [
-                    n for n in get_norads_for_tab(self._conn, "telemetry") if n not in UNNE1B_NORADS
+                    n
+                    for n in get_norads_for_tab(self._conn, "telemetry")
+                    if norad_alias.original_norad(n) not in UNNE1B_NORADS
                 ]
                 if norads:
                     placeholders = ",".join("?" * len(norads))
@@ -1454,6 +1460,11 @@ class TelemetryTab(QWidget):
             [(n, name) for n, name in self._gr_sat_list if n not in tracked],
             self._live_satellite_names(),
         )
+        # a recorded renumbering is certain, unlike a match by name
+        for n, _name in self._gr_sat_list:
+            newer = norad_alias.current_norad(n)
+            if n not in tracked and newer in tracked:
+                renamed[n] = newer
         shown: set[int] = set()
         for catalog_norad, name in self._gr_sat_list:
             # The hidden check must follow the remap: a migrated satellite keeps
@@ -2299,7 +2310,7 @@ class TelemetryTab(QWidget):
             self._rebuild_decode_tabs(norad)
         if norad == 68446:
             self._lbl_status.setText(_("HADES FSK — listening for HADES-SA (800 baud 2FSK)"))
-        elif norad == 98206:
+        elif norad_alias.original_norad(norad) == 98206:
             self._lbl_status.setText(
                 _("HADES FSK — listening for HADES-L (800 baud 2FSK bursts, ±20 kHz)")
             )
@@ -3401,10 +3412,11 @@ class TelemetryTab(QWidget):
 
         from comms.mode_detection import HADES_FSK_NORADS
 
-        if self._current_mode() == _MODE_HADES and norad in HADES_FSK_NORADS:
+        bundled = None if norad is None else norad_alias.original_norad(norad)
+        if self._current_mode() == _MODE_HADES and bundled in HADES_FSK_NORADS:
             # one sub-tab per packet type (HADES-SA has its own status and BBS layouts)
             id_defs: dict[str, Any] | None = hades_type_tabs(
-                3 if norad == 68446 else 5 if norad == 98206 else None
+                3 if bundled == 68446 else 5 if bundled == 98206 else None
             )
         else:
             id_defs = get_telemetry_id_defs(norad)
@@ -4237,11 +4249,12 @@ class TelemetryTab(QWidget):
         from comms.telemetry.hades_fsk import packet_lengths as hades_packet_lengths
         from comms.telemetry.hades_l_fsk import HADES_L_ADDRESS, HADES_L_LENGTHS
 
+        bundled = None if norad is None else norad_alias.original_norad(norad)
         address = (
             HADES_SA_ADDRESS
-            if norad == 68446
+            if bundled == 68446
             else HADES_L_ADDRESS
-            if norad == 98206
+            if bundled == 98206
             else UNNE1B_ADDRESS
         )
         if not frame or frame[0] & 15 != address:

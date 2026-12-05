@@ -20,6 +20,7 @@ from comms.telemetry.hades_fsk import HadesFskStream
 from comms.telemetry.hades_l_fsk import HadesLFskStream
 from comms.telemetry.hades_sa_fsk import HadesSaFskStream
 from comms.telemetry.iq_wav import WavError, iter_iq_blocks, read_wav_info
+from data import norad_alias
 
 HADES_SA_NORAD = 68446
 HADES_L_NORAD = 98206
@@ -30,6 +31,8 @@ def make_stream(
 ) -> HadesFskStream | HadesSaFskStream | HadesLFskStream:
     """The demodulator for a satellite: HADES-SA's and HADES-L's 800 baud streams, else the
     200 baud one."""
+    if norad is not None:
+        norad = norad_alias.original_norad(norad)
     if norad == HADES_SA_NORAD:
         return HadesSaFskStream(sample_rate)
     if norad == HADES_L_NORAD:

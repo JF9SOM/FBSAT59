@@ -66,6 +66,7 @@ from comms.sstv.ssdv import (
     find_ssdv_packet,
     format_hex_line,
 )
+from data import norad_alias
 from i18n import _
 from ui.arica2_image_panel import Arica2ImagePanel
 from ui.sat_search_dialog import SatSearchDialog
@@ -761,7 +762,7 @@ class SstvTab(QWidget):
             _GR_SSDV_NORAD: _MODE_GR_SSDV,
             _GEOSCAN_SSDV_NORAD: _MODE_GEOSCAN_SSDV,
             **dict.fromkeys(_ERMINAZ_SSDV_NORADS, _MODE_ERMINAZ_SSDV),
-        }.get(norad)
+        }.get(norad_alias.original_norad(norad) if isinstance(norad, int) else norad)
         if wanted is not None and self._mode_combo.currentText() != wanted:
             self._mode_combo.setCurrentText(wanted)
 
@@ -783,7 +784,7 @@ class SstvTab(QWidget):
         if mode == _MODE_FSK_SSDV:
             return {_FSK_SSDV_NORAD}
         if mode == _MODE_ERMINAZ_SSDV:
-            return set(_ERMINAZ_SSDV_NORADS)
+            return {norad_alias.tracked_norad(self._conn, n) for n in _ERMINAZ_SSDV_NORADS}
         if not hasattr(self._conn, "execute"):
             return set()
         keyword = "SSTV" if mode == _MODE_SSTV else "SSDV"
@@ -802,7 +803,9 @@ class SstvTab(QWidget):
         if mode == _MODE_SSDV:
             # These have their own modes (Lobachevsky is not AX.25 at all)
             norads -= {_GR_SSDV_NORAD, _FSK_SSDV_NORAD, _GEOSCAN_SSDV_NORAD}
-            norads -= set(_ERMINAZ_SSDV_NORADS)
+            norads = {
+                n for n in norads if norad_alias.original_norad(n) not in _ERMINAZ_SSDV_NORADS
+            }
             norads.add(_ARICA2_NORAD)
         return norads
 
@@ -1401,7 +1404,13 @@ class SstvTab(QWidget):
         self._ssdv_frames += 1
         valid = validate_packet(packet)
         selected = self._sat_combo.currentData()
-        norad = int(selected) if selected in _ERMINAZ_SSDV_NORADS else _ERMINAZ_SSDV_NORADS[0]
+        if (
+            isinstance(selected, int)
+            and norad_alias.original_norad(selected) in _ERMINAZ_SSDV_NORADS
+        ):
+            norad = selected
+        else:
+            norad = norad_alias.tracked_norad(self._conn, _ERMINAZ_SSDV_NORADS[0])
         if valid is not None and self._store_and_feed(
             KIND_STANDARD, valid, norad, self._ensure_ssdv_decoder()
         ):

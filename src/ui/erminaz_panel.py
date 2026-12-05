@@ -54,6 +54,7 @@ from comms.erminaz.frames import (
 )
 from comms.erminaz.rx import ErminazAudioDemod, ErminazRxFrame, ErminazSdrDemod
 from comms.erminaz.tx import build_uplink
+from data import norad_alias
 from i18n import _
 from rig.controller import select_tx_rig
 from ui.tx_level import (
@@ -169,7 +170,9 @@ class ErminazPanel(QWidget):
 
     def current_norad(self) -> int:
         """Catalogue number of the selected satellite."""
-        return SPACECRAFT[str(self._sat_combo.currentData())][1]
+        return norad_alias.tracked_norad(
+            self._conn, SPACECRAFT[str(self._sat_combo.currentData())][1]
+        )
 
     # ------------------------------------------------------------------ #
     # UI

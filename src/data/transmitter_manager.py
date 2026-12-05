@@ -7,6 +7,7 @@ Records with manual_override=True are not overwritten by SATNOGS sync.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import re
@@ -19,6 +20,7 @@ from typing import Any
 
 import httpx
 
+from data import norad_alias
 from data.favorites import move_groups
 from data.http_client import DEFAULT_HEADERS
 from i18n import get_language
@@ -28,6 +30,16 @@ logger = logging.getLogger(__name__)
 SATNOGS_API_BASE = "https://db.satnogs.org/api"
 SATNOGS_TRANSMITTERS_URL = f"{SATNOGS_API_BASE}/transmitters/"
 SATNOGS_SATELLITES_URL = f"{SATNOGS_API_BASE}/satellites/"
+
+# Most renumbering checks (one request each) a single name sync makes.
+_MAX_RENUMBER_LOOKUPS = 50
+
+# Logs keyed by satellite number that follow a renumbered satellite.
+_SATELLITE_LOG_COLUMNS = (
+    ("telemetry_log", "norad_cat_id"),
+    ("sstv_log", "norad_sat"),
+    ("ssdv_groups", "norad"),
+)
 
 # Path to the bundled community transmitter frequency database.
 # In a PyInstaller bundle the file is collected to data/ under _MEIPASS.
@@ -439,7 +451,7 @@ class TransmitterManager:
     # Provisional-ID migration pipeline
     # ------------------------------------------------------------------ #
 
-    def _run_migration_pipeline(self, fake_id: int, real_id: int) -> None:
+    def _run_migration_pipeline(self, fake_id: int, real_id: int, renumbered: bool = False) -> None:
         """Migrate a satellite from a provisional NORAD ID to the official NORAD ID.
 
         Called when the official NORAD ID is confirmed (either via norad_follow_id in
@@ -465,6 +477,11 @@ class TransmitterManager:
           6. Record satnogs_source_id = fake_id on the official satellite so that
              future SATNOGS syncs query under the provisional ID.
           7. Hide the provisional satellite (is_hidden = 2).
+
+        *renumbered* is for a satellite SatNOGS renumbered in place (see
+        _migrate_renumbered_satellites()): the old number no longer exists there,
+        so it is kept in former_norad_id rather than as the id to query, all its
+        transmitters move, and its logs follow it.
         """
         now = datetime.now(UTC).isoformat()
 
@@ -506,7 +523,7 @@ class TransmitterManager:
             "SELECT COUNT(*) FROM transmitters WHERE norad_cat_id = ?",
             (real_id,),
         ).fetchone()[0]
-        if real_tx_count > 0:
+        if real_tx_count > 0 and not renumbered:
             real_name_row = self._conn.execute(
                 "SELECT name FROM satellites WHERE norad_cat_id = ?",
                 (real_id,),
@@ -592,7 +609,7 @@ class TransmitterManager:
             "SELECT COUNT(*) FROM transmitters WHERE norad_cat_id = ?",
             (real_id,),
         ).fetchone()[0]
-        if real_tx_count == 0:
+        if real_tx_count == 0 or renumbered:
             # Migrate all provisional transmitters to the official ID
             self._conn.execute(
                 "UPDATE transmitters SET norad_cat_id = ? WHERE norad_cat_id = ?",
@@ -615,10 +632,30 @@ class TransmitterManager:
         )
 
         # --- Step 6: record satnogs_source_id on the official satellite --------
-        self._conn.execute(
-            "UPDATE satellites SET satnogs_source_id = ?, updated_at = ? WHERE norad_cat_id = ?",
-            (fake_id, now, real_id),
-        )
+        if renumbered:
+            old = self._conn.execute(
+                "SELECT is_hidden FROM satellites WHERE norad_cat_id = ?", (fake_id,)
+            ).fetchone()
+            # The new row takes over the old one's visibility (a user's hide included).
+            self._conn.execute(
+                "UPDATE satellites SET former_norad_id = ?, is_hidden = ?, updated_at = ?"
+                " WHERE norad_cat_id = ?",
+                (fake_id, 1 if old["is_hidden"] == 1 else 0, now, real_id),
+            )
+            for table, column in _SATELLITE_LOG_COLUMNS:
+                # a log table only exists once its tab has been opened
+                with contextlib.suppress(sqlite3.OperationalError):
+                    self._conn.execute(
+                        f"UPDATE {table} SET {column} = ? WHERE {column} = ?",
+                        (real_id, fake_id),
+                    )
+            norad_alias.register(real_id, fake_id)
+        else:
+            self._conn.execute(
+                "UPDATE satellites SET satnogs_source_id = ?, updated_at = ?"
+                " WHERE norad_cat_id = ?",
+                (fake_id, now, real_id),
+            )
 
         # --- Step 7: hide the provisional satellite ----------------------------
         self._conn.execute(
@@ -627,6 +664,52 @@ class TransmitterManager:
         )
 
         self._conn.commit()
+
+    async def _migrate_renumbered_satellites(
+        self, client: httpx.AsyncClient, listed: dict[int, int | None]
+    ) -> int:
+        """Follow satellites SatNOGS renumbered in place.
+
+        Such a satellite simply disappears from the satellite list under its old
+        provisional number (no norad_follow_id to follow). Its transmitters keep
+        their UUIDs, so asking where one of them lives now gives the new number.
+
+        *listed* maps every number in a complete satellite list to its
+        norad_follow_id. Returns the number of satellites migrated.
+        """
+        rows = self._conn.execute(
+            "SELECT DISTINCT s.norad_cat_id FROM satellites s"
+            " JOIN transmitters t ON t.norad_cat_id = s.norad_cat_id"
+            " WHERE s.norad_cat_id BETWEEN 90000 AND 99999 AND t.source = 'satnogs'"
+        ).fetchall()
+        gone = [int(r[0]) for r in rows if int(r[0]) not in listed]
+        migrated = 0
+        for old_id in gone[:_MAX_RENUMBER_LOOKUPS]:
+            uuid_row = self._conn.execute(
+                "SELECT uuid FROM transmitters WHERE norad_cat_id = ? AND source = 'satnogs'"
+                " ORDER BY updated_at DESC LIMIT 1",
+                (old_id,),
+            ).fetchone()
+            try:
+                r = await client.get(
+                    SATNOGS_TRANSMITTERS_URL,
+                    params={"uuid": str(uuid_row[0]), "format": "json"},
+                )
+                r.raise_for_status()
+                found = [x for x in r.json() if x.get("uuid") == uuid_row[0]]
+            except (httpx.HTTPError, ValueError) as exc:
+                logger.warning("Renumbering check stopped at NORAD %d: %s", old_id, exc)
+                break
+            if not found or not found[0].get("norad_cat_id"):
+                continue
+            new_id = int(found[0]["norad_cat_id"])
+            new_id = listed.get(new_id) or new_id
+            if new_id == old_id or new_id not in listed:
+                continue
+            logger.info("SatNOGS renumbered NORAD %d to %d", old_id, new_id)
+            self._run_migration_pipeline(old_id, new_id, renumbered=True)
+            migrated += 1
+        return migrated
 
     # ------------------------------------------------------------------ #
     # SATNOGS sync
@@ -899,6 +982,7 @@ class TransmitterManager:
         next_url: str | None = SATNOGS_SATELLITES_URL
         total_processed = 0
         completed_fully = True
+        listed: dict[int, int | None] = {}
 
         async with httpx.AsyncClient(timeout=60.0, headers=DEFAULT_HEADERS) as client:
             while next_url:
@@ -950,6 +1034,7 @@ class TransmitterManager:
                     follow_raw = sat.get("norad_follow_id")
                     norad_follow = int(follow_raw) if follow_raw else None
                     is_remnant = bool(norad_follow and norad_follow != norad)
+                    listed[norad] = norad_follow
 
                     existing = self._conn.execute(
                         "SELECT status FROM satellites WHERE norad_cat_id = ?",
@@ -1073,6 +1158,10 @@ class TransmitterManager:
                     total_processed += 1
                     if progress_callback:
                         progress_callback(total_processed)
+
+            # Only a complete list can show that a number is gone.
+            if completed_fully and listed:
+                await self._migrate_renumbered_satellites(client, listed)
 
         # Auto-hide orphan satellites with 0 transmitters and status='unknown'.
         # Only when this run actually walked every page: a partial run (see

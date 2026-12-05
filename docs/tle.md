@@ -17,7 +17,7 @@
 | `fetch_and_update('celestrak-weather')` | CelesTrak WEATHER | 気象衛星 | 6時間ごと | `celestrak` | `weather` |
 | `fetch_and_update('celestrak-earth-obs')` | CelesTrak RESOURCE | 地球観測 | 12時間ごと | `celestrak` | `earth-obs` |
 | `fetch_and_update('celestrak-science')` | CelesTrak SCIENCE | 科学衛星 | 12時間ごと | `celestrak` | `science` |
-| `fetch_active_tles()` | CelesTrak(複数グループ)+SATNOGS TLE API | 10000-89999・未収録 | 24時間ごと(起動時stale確認) | `celestrak` or `satnogs` | `amateur`(INSERT時) / 既存保持(UPDATE時) |
+| `fetch_active_tles()` | CelesTrak(複数グループ)+SATNOGS TLE API | 10000-89999 と 100000 以上・未収録 | 24時間ごと(起動時stale確認) | `celestrak` or `satnogs` | `amateur`(INSERT時) / 既存保持(UPDATE時) |
 | `fetch_provisional_tles()` | SATNOGS TLE API | NORAD 90000〜99999（仮 ID。100000 以上は正式番号で対象外） | 12時間ごと | `satnogs` | `amateur` |
 | `fetch_legacy_tles()` | CelesTrak 個別照会 | NORAD < 10000 | 起動時1回のみ | `celestrak` | `legacy` |
 | `add_manual_tle()` | ユーザー手動入力 | 任意 | 手動 | `manual` | `amateur` |
@@ -821,6 +821,27 @@ UUID のみ（`xpdr_uuid`）で衛星 ID と独立のため、付け替えでト
 SATNOGS API に対して satellite__norad_cat_id=fake_id でクエリ
 → 返ってきたトランスポンダーを norad_cat_id=real_id として保存
 ```
+
+### SATNOGS が番号を「その場で」書き換えた衛星（2026-12-05 追加）
+
+SATNOGS は仮 ID の衛星レコードの `norad_cat_id` を、**`norad_follow_id` を残さずにそのまま書き換える**ことがある
+（打ち上げ後に 6 桁の実番号へ。2026-12-05 の実 DB では 41 機。ERMINAZ-2U 98207→101098、ERMINAZ-2V 98208→101095、
+HADES-L 98206→101102、SPRITE 99299→100954 など）。上のトリガー(A)(B) はどちらも発火せず、旧番号の行が古い TLE と
+送信機を持ったまま残る（送信機同期の UPDATE は所属 NORAD を変えない）。症状は ERMINAZ-2U のテレメトリーの
+SatNOGS 送信が「the SatNOGS DB does not list NORAD 98207」で拒否されたこと。
+
+- **検知**（`TransmitterManager._migrate_renumbered_satellites()`、`sync_satellite_names()` が全ページを取れた時だけ）:
+  衛星一覧に無い 90000〜99999 の行で SatNOGS 送信機を持つものについて、その UUID を `transmitters/?uuid=` で照会し、
+  一覧にある別の番号なら移行する（1 回の同期で最大 50 照会。移行後は旧行に送信機が無いので再照会しない）。
+- **移行**（`_run_migration_pipeline(old, new, renumbered=True)`）: 送信機は全部移す（確定名のガードは適用しない）。
+  旧番号は SatNOGS に存在しないので `satnogs_source_id` には**入れず** `satellites.former_norad_id` に記録。
+  ユーザー非表示（`is_hidden=1`）は引き継ぐ。`telemetry_log`・`sstv_log`・`ssdv_groups` も新番号へ。
+- **旧番号⇔新番号**（`data/norad_alias.py`）: 同梱データ（`telemetry_formats/{旧}.json`・`mode_detection` の定数・
+  gr-satellites カタログ）は旧番号のままでよい。`original_norad()` / `current_norad()` / `all_ids()` /
+  `tracked_norad()`（この DB が実際に追っている番号）でたどる。新規インストールは旧番号を一度も見ないので、
+  **同梱データを持つ衛星が書き換えられたら `_BUILT_IN` に追記する**。SatNOGS 送信の番号候補にも両方が入る。
+- **TLE**: 10 万番台は `fetch_provisional_tles()`（99999 まで）にも `fetch_active_tles()`（89999 まで）にも
+  入っておらず、CelesTrak のグループに無いと更新されなかった。`fetch_active_tles()` の対象に `> 99999` を追加。
 
 #### 未実装項目（必要性は低いが、将来的な実装を検討すべき）
 
