@@ -4466,10 +4466,10 @@ class TestFetchAllTleSourcesGuardAndFeedback:
         only if SATNOGS answered, so a failed run is repeated next start."""
         from unittest.mock import AsyncMock, patch
 
-        from PySide6.QtWidgets import QApplication
-
         w = self._make_window(qtbot, db, tle_manager)
-        monkeypatch.setattr(QApplication, "applicationVersion", staticmethod(lambda: "9.9.9"))
+        # Only this window: changing QApplication's version would also reach the
+        # start-up update check still pending in earlier windows.
+        monkeypatch.setattr(w, "_app_version", lambda: "9.9.9")
         mgr = w._tle_manager
         mgr.is_celestrak_bulk_group_reachable = AsyncMock(return_value=False)  # type: ignore[method-assign]
         mgr.is_satnogs_reachable = AsyncMock(return_value=True)  # type: ignore[method-assign]

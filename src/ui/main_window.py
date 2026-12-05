@@ -2298,6 +2298,10 @@ class MainWindow(QMainWindow):
         else:
             logger.warning("CelestialEngine failed to load — Moon tracking unavailable")
 
+    def _app_version(self) -> str:
+        """The running application's version ("" if none is set)."""
+        return QApplication.applicationVersion()
+
     def _refresh_satellite_names_sync(self) -> None:
         """Sync satellite names from SATNOGS, then refresh TLEs.
 
@@ -2402,7 +2406,7 @@ class MainWindow(QMainWindow):
         # though satellites were left unresolved.
         # The first start of a new version fetches both TLE sets regardless of
         # when the previous version last did.
-        version = QApplication.applicationVersion()
+        version = self._app_version()
         new_version = self._tle_manager.is_new_version_for_tle_fetch(version)
         active_done = False
 
