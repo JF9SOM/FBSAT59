@@ -1056,7 +1056,7 @@ class TLEManager:
         celestrak_reachable: bool | None = None,
         satnogs_reachable: bool | None = None,
     ) -> dict[str, int]:
-        """Fill TLE gaps for SATNOGS-registered satellites (NORAD 10000-89999).
+        """Fill TLE gaps for SATNOGS-registered satellites (NORAD 10000-89999 and 100000+).
 
         Phase 1 — CelesTrak GROUP=active (single request, ~16,000 satellites):
           Until 2026-08-11 this was 5 separate curated-group requests
@@ -1152,13 +1152,14 @@ class TLEManager:
         }
         now = datetime.now(UTC).isoformat()
 
-        # Visible satellites we care about (NORAD 10000-89999, excludes provisional)
+        # Visible satellites we care about (excludes the provisional 90000-99999 range)
         wanted: set[int] = {
             int(r["norad_cat_id"])
             for r in self._conn.execute(
                 "SELECT norad_cat_id FROM satellites"
                 " WHERE is_hidden = 0"
-                "   AND norad_cat_id BETWEEN 10000 AND 89999"
+                "   AND (norad_cat_id BETWEEN 10000 AND 89999 OR norad_cat_id > ?)",
+                (PROVISIONAL_NORAD_MAX,),
             ).fetchall()
         }
         # Current TLE map: {norad: (source, tle_group)}
@@ -1409,7 +1410,8 @@ class TLEManager:
                 LEFT JOIN tle_data t ON s.norad_cat_id = t.norad_cat_id
                 WHERE s.is_hidden IN (0, 2)
                   AND s.status != 'dead'
-                  AND s.norad_cat_id BETWEEN 10000 AND 89999
+                  AND (s.norad_cat_id BETWEEN 10000 AND 89999
+                       OR s.norad_cat_id > {PROVISIONAL_NORAD_MAX})
                   AND (t.norad_cat_id IS NULL OR {celestrak_source_clause})
                   AND s.norad_cat_id NOT IN (
                       SELECT satnogs_source_id FROM satellites
