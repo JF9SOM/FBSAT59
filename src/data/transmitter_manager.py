@@ -21,8 +21,9 @@ from typing import Any
 import httpx
 
 from data import norad_alias
-from data.favorites import move_groups
+from data.favorites import get_groups, move_groups, set_groups
 from data.http_client import DEFAULT_HEADERS
+from data.omm import parse_tle_norad
 from i18n import get_language
 
 logger = logging.getLogger(__name__)
@@ -451,7 +452,13 @@ class TransmitterManager:
     # Provisional-ID migration pipeline
     # ------------------------------------------------------------------ #
 
-    def _run_migration_pipeline(self, fake_id: int, real_id: int, renumbered: bool = False) -> None:
+    def _run_migration_pipeline(
+        self,
+        fake_id: int,
+        real_id: int,
+        renumbered: bool = False,
+        unlisted_target: bool = False,
+    ) -> None:
         """Migrate a satellite from a provisional NORAD ID to the official NORAD ID.
 
         Called when the official NORAD ID is confirmed (either via norad_follow_id in
@@ -482,6 +489,10 @@ class TransmitterManager:
         _migrate_renumbered_satellites()): the old number no longer exists there,
         so it is kept in former_norad_id rather than as the id to query, all its
         transmitters move, and its logs follow it.
+
+        *unlisted_target* means SatNOGS has no record of its own under *real_id*,
+        so whatever that row holds came from a provisional satellite and the guard
+        does not apply.
         """
         now = datetime.now(UTC).isoformat()
 
@@ -523,7 +534,7 @@ class TransmitterManager:
             "SELECT COUNT(*) FROM transmitters WHERE norad_cat_id = ?",
             (real_id,),
         ).fetchone()[0]
-        if real_tx_count > 0 and not renumbered:
+        if real_tx_count > 0 and not renumbered and not unlisted_target:
             real_name_row = self._conn.execute(
                 "SELECT name FROM satellites WHERE norad_cat_id = ?",
                 (real_id,),
@@ -712,6 +723,196 @@ class TransmitterManager:
         return migrated
 
     # ------------------------------------------------------------------ #
+    # Changes of a provisional satellite's official number
+    # ------------------------------------------------------------------ #
+
+    def _ensure_satellite(self, norad: int) -> None:
+        """Create a placeholder satellite row for *norad* unless one exists."""
+        self._conn.execute(
+            "INSERT OR IGNORE INTO satellites (norad_cat_id, name, updated_at) VALUES (?, ?, ?)",
+            (norad, f"#{norad}", datetime.now(UTC).isoformat()),
+        )
+
+    def _move_transmitter(self, xpdr_uuid: str, target: int) -> bool:
+        """Move one SatNOGS transmitter, and the Autotrack entries using it, to *target*."""
+        row = self._conn.execute(
+            "SELECT norad_cat_id, source, manual_override FROM transmitters WHERE uuid = ?",
+            (xpdr_uuid,),
+        ).fetchone()
+        if row is None or row["source"] != "satnogs" or row["manual_override"]:
+            return False
+        old = int(row["norad_cat_id"])
+        if old == target:
+            return False
+        self._ensure_satellite(target)
+        self._conn.execute(
+            "UPDATE transmitters SET norad_cat_id = ? WHERE uuid = ?", (target, xpdr_uuid)
+        )
+        self._conn.execute(
+            "UPDATE autotrack_entries SET norad_cat_id = ?"
+            " WHERE xpdr_uuid = ? AND norad_cat_id = ?",
+            (target, xpdr_uuid, old),
+        )
+        logger.info("SatNOGS moved transmitter %s from NORAD %d to %d", xpdr_uuid, old, target)
+        return True
+
+    async def _follow_changed_targets(
+        self,
+        client: httpx.AsyncClient,
+        listed: dict[int, int | None],
+        remnants: dict[int, tuple[str, str, str]],
+    ) -> None:
+        """Keep up when SatNOGS points a provisional satellite at another number.
+
+        SatNOGS may change a provisional record's norad_follow_id after this app
+        has already linked it. The earlier target would then keep the link, the
+        transmitters and the name, and the new one would stay empty or wrongly
+        named. Nothing is deleted: an emptied earlier target is only hidden.
+
+        *listed* maps every number in a complete satellite list to its
+        norad_follow_id; *remnants* maps each provisional number that has a
+        follow target to its (name, alt_names JSON, status).
+        """
+        followers: dict[int, list[int]] = {}
+        for provisional in remnants:
+            followers.setdefault(int(listed[provisional] or 0), []).append(provisional)
+
+        stale: list[tuple[int, int, int]] = []  # (earlier target, provisional, new target)
+        derived: set[int] = set()  # numbers that took their identity from a provisional one
+        for row in self._conn.execute(
+            "SELECT norad_cat_id, satnogs_source_id FROM satellites"
+            " WHERE satnogs_source_id IS NOT NULL"
+        ).fetchall():
+            norad, provisional = int(row[0]), int(row[1])
+            derived.add(norad)
+            target = listed.get(provisional)
+            if provisional in remnants and target and target != norad:
+                stale.append((norad, provisional, target))
+
+        stuck = any(
+            int(row[0]) in remnants
+            for row in self._conn.execute(
+                "SELECT DISTINCT norad_cat_id FROM transmitters"
+                " WHERE source = 'satnogs' AND manual_override = 0"
+            ).fetchall()
+        )
+        if stale or stuck:
+            try:
+                r = await client.get(SATNOGS_TRANSMITTERS_URL, params={"format": "json"})
+                r.raise_for_status()
+                payload: list[dict[str, Any]] = r.json()
+            except (httpx.HTTPError, ValueError) as exc:
+                logger.warning("Following changed SatNOGS targets postponed: %s", exc)
+                return
+            for xpdr in payload:
+                follow = xpdr.get("norad_follow_id")
+                if follow and follow != xpdr.get("norad_cat_id") and xpdr.get("uuid"):
+                    self._move_transmitter(str(xpdr["uuid"]), int(follow))
+
+        if stale:
+            self._retire_earlier_targets(stale, listed, followers, remnants)
+
+        # A target without a SatNOGS record of its own takes its identity from the
+        # provisional satellite that follows it, and its name with it.
+        now = datetime.now(UTC).isoformat()
+        for target, provisionals in followers.items():
+            if target in listed:
+                continue
+            row = self._conn.execute(
+                "SELECT name FROM satellites WHERE norad_cat_id = ?", (target,)
+            ).fetchone()
+            # An established name that never came from a provisional satellite is
+            # left to the guard in _run_migration_pipeline().
+            if row is None or not (target in derived or _is_placeholder_name(str(row[0]))):
+                continue
+            # Several may claim one number. A name that is one of theirs stays;
+            # otherwise it is left over from an earlier link, and the newest wins.
+            names = {remnants[p][0].casefold() for p in provisionals}
+            if len(provisionals) > 1 and str(row[0]).casefold() in names:
+                continue
+            provisional = max(provisionals)
+            self._run_migration_pipeline(provisional, target, unlisted_target=True)
+            name, alt_names, _status = remnants[provisional]
+            self._conn.execute(
+                "UPDATE satellites SET name = ?, alt_names = ?, updated_at = ?"
+                " WHERE norad_cat_id = ? AND (name != ? OR alt_names IS NOT ?)",
+                (name, alt_names, now, target, name, alt_names),
+            )
+        self._conn.commit()
+
+    def _retire_earlier_targets(
+        self,
+        stale: list[tuple[int, int, int]],
+        listed: dict[int, int | None],
+        followers: dict[int, list[int]],
+        remnants: dict[int, tuple[str, str, str]],
+    ) -> None:
+        """Unlink the numbers SatNOGS no longer points a provisional satellite at."""
+        now = datetime.now(UTC).isoformat()
+        # Read every membership before moving any, so that a number which is both
+        # an earlier and a new target does not hand a favorite on twice.
+        moving = [
+            (earlier, target, get_groups(self._conn, earlier))
+            for earlier, _provisional, target in stale
+            if earlier not in listed
+        ]
+        for earlier, _target, _groups in moving:
+            set_groups(self._conn, earlier, [])
+        for _earlier, target, groups in moving:
+            if groups:
+                self._ensure_satellite(target)
+                set_groups(self._conn, target, [*get_groups(self._conn, target), *groups])
+
+        for earlier, provisional, target in stale:
+            logger.info(
+                "SatNOGS now points %d at NORAD %d, no longer at %d", provisional, target, earlier
+            )
+            self._ensure_satellite(target)
+            self._conn.execute(
+                "UPDATE satellites SET satnogs_source_id = NULL, updated_at = ?"
+                " WHERE norad_cat_id = ?",
+                (now, earlier),
+            )
+            # Elements fetched through the provisional number describe the new target.
+            tle = self._conn.execute(
+                "SELECT line1, source FROM tle_data WHERE norad_cat_id = ?", (earlier,)
+            ).fetchone()
+            if tle and tle["source"] != "manual":
+                with contextlib.suppress(ValueError):
+                    if parse_tle_norad(str(tle["line1"])) != earlier:
+                        self._conn.execute(
+                            "DELETE FROM tle_data WHERE norad_cat_id = ?", (earlier,)
+                        )
+            if remnants[provisional][2] != "dead":
+                self._conn.execute(
+                    "UPDATE satellites SET is_hidden = 0, updated_at = ?"
+                    " WHERE norad_cat_id = ? AND is_hidden = 2",
+                    (now, target),
+                )
+            if earlier in listed:
+                continue  # a satellite in its own right, wrongly linked
+            self._conn.execute(
+                "UPDATE transmitters SET norad_cat_id = ?"
+                " WHERE norad_cat_id = ? AND source = 'manual'",
+                (target, earlier),
+            )
+            if earlier in followers:
+                continue  # another provisional satellite lives under this number now
+            if self._conn.execute(
+                "SELECT 1 FROM transmitters WHERE norad_cat_id = ?", (earlier,)
+            ).fetchone():
+                continue
+            self._conn.execute(
+                "UPDATE autotrack_entries SET norad_cat_id = ? WHERE norad_cat_id = ?",
+                (target, earlier),
+            )
+            self._conn.execute(
+                "UPDATE satellites SET is_hidden = 2, updated_at = ?"
+                " WHERE norad_cat_id = ? AND is_hidden = 0",
+                (now, earlier),
+            )
+
+    # ------------------------------------------------------------------ #
     # SATNOGS sync
     # ------------------------------------------------------------------ #
 
@@ -786,7 +987,10 @@ class TransmitterManager:
             # SATNOGS provisional ID as its transmitter query key, route to that satellite.
             # This handles post-migration satellites where SATNOGS still stores transmitters
             # under the provisional ID even after norad_follow_id was not set in the API.
-            if target_norad_cat_id is None:
+            # A norad_follow_id, when given, is current and wins over such a link.
+            follow = xpdr.get("norad_follow_id")
+            followed = target_norad_cat_id is None and bool(follow) and follow != sat_id
+            if target_norad_cat_id is None and not followed:
                 source_sat = self._conn.execute(
                     "SELECT norad_cat_id FROM satellites WHERE satnogs_source_id = ?",
                     (int(sat_id),),
@@ -864,6 +1068,8 @@ class TransmitterManager:
                 """,
                     row[2:] + (xpdr_uuid,),
                 )
+                if followed:
+                    self._move_transmitter(xpdr_uuid, int(storage_id))
                 stats["updated"] += 1
             else:
                 self._conn.execute(
@@ -983,6 +1189,7 @@ class TransmitterManager:
         total_processed = 0
         completed_fully = True
         listed: dict[int, int | None] = {}
+        remnants: dict[int, tuple[str, str, str]] = {}
 
         async with httpx.AsyncClient(timeout=60.0, headers=DEFAULT_HEADERS) as client:
             while next_url:
@@ -1035,6 +1242,8 @@ class TransmitterManager:
                     norad_follow = int(follow_raw) if follow_raw else None
                     is_remnant = bool(norad_follow and norad_follow != norad)
                     listed[norad] = norad_follow
+                    if is_remnant:
+                        remnants[norad] = (name, alt_names_json, mapped_status or "unknown")
 
                     existing = self._conn.execute(
                         "SELECT status FROM satellites WHERE norad_cat_id = ?",
@@ -1162,6 +1371,7 @@ class TransmitterManager:
             # Only a complete list can show that a number is gone.
             if completed_fully and listed:
                 await self._migrate_renumbered_satellites(client, listed)
+                await self._follow_changed_targets(client, listed, remnants)
 
         # Auto-hide orphan satellites with 0 transmitters and status='unknown'.
         # Only when this run actually walked every page: a partial run (see
