@@ -190,8 +190,9 @@ TLEを取得できた時点で`tle_data`行を持ってしまい、以降は「T
 | 1万未満で TLE なし | CelesTrak に届く時は `fetch_legacy_tles()` に任せ、ブロック中は通常の猶予・非表示ルール |
 | METEOR/HRPT | `fetch_meteor_tles()` は CelesTrak で取れなかった分を SATNOGS から取る。起動時も CelesTrak の到達可否に関係なく実行 |
 
-手動 TLE ダイアログの「Fetch from CelesTrak」（`fetch_single()`）は CelesTrak のみ（結果は `manual` になり
-自動更新が止まるので、フォールバックは付けていない）。
+手動 TLE ダイアログの「Fetch TLE」（`fetch_single()`。旧「Fetch from CelesTrak」）も、CelesTrak に接続できない
+・無い時は SATNOGS の一括ダンプから取る。保存する `source` は取得元（`celestrak`/`satnogs`）で、**`manual` にしない**
+（自動更新の対象のまま。`manual` になるのは TLE 3行を貼り付けた時だけ）。自動非表示（`is_hidden=2`）の衛星は再表示する。
 
 保存時の`source`は`'satnogs'`固定（実際にはCelesTrakが最初に発見した衛星がPhase 1側で既に
 `'celestrak'`として保存されているため、Phase 2に来る時点でSATNOGS由来のデータであることが

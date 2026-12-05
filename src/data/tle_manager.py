@@ -840,27 +840,93 @@ class TLEManager:
         self._log_sync(source_name, stats)
         return stats
 
-    async def fetch_single(self, norad_cat_id: int) -> bool:
-        """Fetch the TLE for a single satellite from CelesTrak and add it to the DB.
+    async def fetch_single(self, norad_cat_id: int) -> str | None:
+        """Fetch the TLE of one satellite and add it to the DB.
 
         Use this when a satellite is not included in a group fetch
         (e.g. ORIGAMI-2 / NORAD 57168) and needs to be added individually.
+        CelesTrak is asked first; if it cannot be reached or does not have the
+        satellite, SATNOGS's bulk TLE dump is used. The TLE is stored under the
+        source that supplied it, so the automatic updates keep refreshing it
+        (unlike a pasted TLE, which stays 'manual').
+
+        Returns:
+            "celestrak" or "satnogs", or None if neither had a usable TLE.
         """
         url = "https://celestrak.org/NORAD/elements/gp.php"
         params = {"CATNR": str(norad_cat_id), "FORMAT": "JSON"}
+        if not self._celestrak_breaker.tripped:
+            try:
+                timeout = httpx.Timeout(15.0, connect=5.0)
+                async with httpx.AsyncClient(timeout=timeout, headers=DEFAULT_HEADERS) as client:
+                    r = await client.get(url, params=params)
+                    r.raise_for_status()
+                    lines = [
+                        ln.strip()
+                        for ln in celestrak_to_tle_text(r.text).splitlines()
+                        if ln.strip()
+                    ]
+                if len(lines) >= 3 and self._store_fetched_tle(
+                    norad_cat_id, lines[0], lines[1], lines[2], "celestrak"
+                ):
+                    return "celestrak"
+            except (httpx.HTTPError, ValueError) as e:
+                logger.warning(f"fetch_single: CelesTrak failed: {type(e).__name__}: {e}")
+
+        bulk = await self._fetch_satnogs_bulk_tles()
+        if bulk is None:
+            return None
+        row = self._conn.execute(
+            "SELECT satnogs_source_id FROM satellites WHERE norad_cat_id = ?", (norad_cat_id,)
+        ).fetchone()
+        source_id = int(row["satnogs_source_id"]) if row and row["satnogs_source_id"] else None
+        record = self._newest_bulk_record(bulk, (source_id, norad_cat_id), str(norad_cat_id))
+        if record is None:
+            return None
+        name = str(record.get("tle0") or norad_cat_id).removeprefix("0 ").strip()
+        if self._store_fetched_tle(
+            norad_cat_id, name, str(record["tle1"]), str(record["tle2"]), "satnogs"
+        ):
+            return "satnogs"
+        return None
+
+    def _store_fetched_tle(
+        self, norad_cat_id: int, name: str, line1: str, line2: str, source: str
+    ) -> bool:
+        """Store a TLE the user asked to fetch; replaces any TLE of that satellite.
+
+        Also creates the satellite if it is new, and shows it again if it had
+        been hidden automatically for lack of a TLE.
+        """
         try:
-            async with httpx.AsyncClient(timeout=15.0, headers=DEFAULT_HEADERS) as client:
-                r = await client.get(url, params=params)
-                r.raise_for_status()
-                lines = [
-                    ln.strip() for ln in celestrak_to_tle_text(r.text).splitlines() if ln.strip()
-                ]
-                if len(lines) >= 3:
-                    name, line1, line2 = lines[0], lines[1], lines[2]
-                    return self.add_manual_tle(norad_cat_id, name, line1, line2)
-        except httpx.HTTPError as e:
-            logger.warning(f"fetch_single error: {e}")
-        return False
+            epoch_dt = EarthSatellite(line1, line2, name, self._ts).epoch.utc_datetime()
+            quality = _calc_quality(epoch_dt)
+        except Exception as e:
+            logger.warning(f"invalid TLE: {e}")
+            return False
+        now = datetime.now(UTC).isoformat()
+        self._conn.execute(
+            "INSERT OR IGNORE INTO satellites (norad_cat_id, name, updated_at) VALUES (?, ?, ?)",
+            (norad_cat_id, name, now),
+        )
+        self._conn.execute(
+            "UPDATE satellites SET is_hidden = 0 WHERE norad_cat_id = ? AND is_hidden = 2",
+            (norad_cat_id,),
+        )
+        self._clear_no_tle_mark(norad_cat_id)
+        existing = self._conn.execute(
+            "SELECT tle_group FROM tle_data WHERE norad_cat_id = ?", (norad_cat_id,)
+        ).fetchone()
+        group = str(existing["tle_group"]) if existing and existing["tle_group"] else "amateur"
+        self._conn.execute(
+            "INSERT OR REPLACE INTO tle_data"
+            " (norad_cat_id, name, line1, line2, epoch,"
+            "  source, tle_group, fetched_at, quality_score)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (norad_cat_id, name, line1, line2, epoch_dt.isoformat(), source, group, now, quality),
+        )
+        self._conn.commit()
+        return True
 
     def list_manual_tles(self) -> list[dict[str, Any]]:
         """Every manually entered TLE, oldest epoch first.

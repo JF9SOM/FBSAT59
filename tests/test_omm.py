@@ -219,7 +219,7 @@ def test_single_fetch_accepts_a_6_digit_object(db: sqlite3.Connection) -> None:
     with patch("data.tle_manager.httpx.AsyncClient") as cls:
         cls.return_value.__aenter__ = AsyncMock(return_value=client)
         cls.return_value.__aexit__ = AsyncMock(return_value=None)
-        assert asyncio.run(mgr.fetch_single(100470)) is True
+        assert asyncio.run(mgr.fetch_single(100470)) == "celestrak"
     assert db.execute("SELECT 1 FROM tle_data WHERE norad_cat_id = 100470").fetchone()
 
 

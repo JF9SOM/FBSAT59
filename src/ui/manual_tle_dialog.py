@@ -2,7 +2,7 @@
 Manual TLE addition dialog
 
 ManualTLEDialog — dialog opened from Satellite > Add Manual TLE...
-Automatically fetches TLE from CelesTrak using a NORAD catalog number,
+Fetches a TLE from CelesTrak (or SATNOGS) using a NORAD catalog number,
 or allows the user to paste three TLE lines manually and save them to the DB.
 """
 
@@ -33,8 +33,9 @@ from i18n import _
 class ManualTLEDialog(QDialog):
     """Satellite > Add Manual TLE... dialog.
 
-    Fetches TLE automatically from CelesTrak using a NORAD catalog number,
-    or allows pasting three TLE lines manually to add them to the DB.
+    Fetches a TLE from CelesTrak, or from SATNOGS when CelesTrak cannot supply
+    it, using a NORAD catalog number (kept current by the automatic updates),
+    or allows pasting three TLE lines to add them as a manual TLE.
     """
 
     def __init__(self, tle_manager: TLEManager, parent: QWidget | None = None) -> None:
@@ -63,7 +64,7 @@ class ManualTLEDialog(QDialog):
 
         self._tabs = QTabWidget()
 
-        # Tab 1: NORAD ID -> CelesTrak auto-fetch
+        # Tab 1: NORAD ID -> fetch from CelesTrak / SATNOGS
         fetch_tab = QWidget()
         fetch_layout = QVBoxLayout(fetch_tab)
         fetch_form = QFormLayout()
@@ -74,7 +75,7 @@ class ManualTLEDialog(QDialog):
         fetch_form.addRow(_("NORAD Cat ID:"), self._norad_spin)
         fetch_layout.addLayout(fetch_form)
 
-        self._fetch_btn = QPushButton(_("Fetch from CelesTrak"))
+        self._fetch_btn = QPushButton(_("Fetch TLE"))
         self._fetch_btn.clicked.connect(self._on_fetch)
         fetch_layout.addWidget(self._fetch_btn)
 
@@ -112,17 +113,19 @@ class ManualTLEDialog(QDialog):
     # ------------------------------------------------------------------ #
 
     def _on_fetch(self) -> None:
-        """Fetch button: retrieve TLE from CelesTrak and add it to the DB."""
+        """Fetch button: retrieve a TLE from CelesTrak or SATNOGS and add it to the DB."""
         norad = self._norad_spin.value()
         self._fetch_status.setText(_("Fetching..."))
         self._fetch_btn.setEnabled(False)
         QApplication.processEvents()
 
         try:
-            success = asyncio.run(self._tle_manager.fetch_single(norad))
-            if success:
+            source = asyncio.run(self._tle_manager.fetch_single(norad))
+            if source:
                 self._fetch_status.setText(
-                    _("Successfully fetched TLE for NORAD {n}").format(n=norad)
+                    _("Fetched the TLE for NORAD {n} from {source}").format(
+                        n=norad, source={"celestrak": "CelesTrak", "satnogs": "SatNOGS"}[source]
+                    )
                 )
                 self._added_norad = norad
             else:
@@ -141,7 +144,7 @@ class ManualTLEDialog(QDialog):
                 QMessageBox.warning(
                     self,
                     _("No TLE"),
-                    _("Please click 'Fetch from CelesTrak' first."),
+                    _("Please click 'Fetch TLE' first."),
                 )
                 return
             self.accept()

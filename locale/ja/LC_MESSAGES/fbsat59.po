@@ -5377,8 +5377,8 @@ msgid "NORAD Cat ID:"
 msgstr "NORAD Cat ID:"
 
 #: src/ui/manual_tle_dialog.py:77
-msgid "Fetch from CelesTrak"
-msgstr "CelesTrakから取得"
+msgid "Fetch TLE"
+msgstr "TLEを取得"
 
 # --- Satellite list columns ---
 #: src/ui/manual_tle_dialog.py:86
@@ -5399,8 +5399,8 @@ msgstr "取得中..."
 
 #: src/ui/manual_tle_dialog.py:125
 #, python-brace-format
-msgid "Successfully fetched TLE for NORAD {n}"
-msgstr "NORAD {n} のTLE取得に成功しました"
+msgid "Fetched the TLE for NORAD {n} from {source}"
+msgstr "NORAD {n} のTLEを {source} から取得しました"
 
 #: src/ui/manual_tle_dialog.py:130
 msgid "Failed to fetch TLE. Check NORAD ID and network connection."
@@ -5412,8 +5412,8 @@ msgid "No TLE"
 msgstr "TLEなし"
 
 #: src/ui/manual_tle_dialog.py:144
-msgid "Please click 'Fetch from CelesTrak' first."
-msgstr "先に「CelesTrakから取得」をクリックしてください。"
+msgid "Please click 'Fetch TLE' first."
+msgstr "先に「TLEを取得」をクリックしてください。"
 
 #: src/ui/manual_tle_dialog.py:158 src/ui/manual_tle_dialog.py:166
 #: src/ui/manual_tle_dialog.py:175 src/ui/manual_tle_dialog.py:185

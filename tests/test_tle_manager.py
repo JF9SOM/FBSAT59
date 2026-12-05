@@ -2021,3 +2021,52 @@ class TestSatnogsOnlyUpdates:
         assert (row["source"], row["tle_group"]) == ("satnogs", "weather")
         if reachable is False:
             mock_client.get.assert_not_awaited()
+
+
+class TestFetchSingle:
+    """The "Fetch TLE" button: CelesTrak first, SATNOGS when it cannot supply one."""
+
+    @staticmethod
+    def _fetch(mgr: TLEManager, norad: int, get: Any, *stream: Any) -> str | None:
+        mock_client = AsyncMock()
+        mock_client.get = get
+        mock_client.stream = MagicMock(side_effect=_stream_items(*stream))
+        with _patched_client(mock_client) as mock_cls:
+            _wire_mock_client(mock_cls, mock_client)
+            return asyncio.run(mgr.fetch_single(norad))
+
+    def test_falls_back_to_satnogs_and_stays_automatically_updated(
+        self, db: sqlite3.Connection
+    ) -> None:
+        _add_satellite(db, 68796, status="alive", is_hidden=2)
+        source = self._fetch(
+            TLEManager(db),
+            68796,
+            AsyncMock(side_effect=httpx.ConnectTimeout("blocked")),
+            _satnogs_bulk_resp([_bulk_record(68796, _LINE1, _LINE2, "0 ARICA-2")]),
+        )
+        assert source == "satnogs"
+        row = db.execute("SELECT source FROM tle_data WHERE norad_cat_id = 68796").fetchone()
+        assert row["source"] == "satnogs"
+        sat = db.execute("SELECT is_hidden FROM satellites WHERE norad_cat_id = 68796").fetchone()
+        assert sat["is_hidden"] == 0
+
+    def test_adds_a_new_satellite_from_satnogs(self, db: sqlite3.Connection) -> None:
+        source = self._fetch(
+            TLEManager(db),
+            68796,
+            AsyncMock(side_effect=httpx.ConnectError("blocked")),
+            _satnogs_bulk_resp([_bulk_record(68796, _LINE1, _LINE2, "ARICA-2")]),
+        )
+        assert source == "satnogs"
+        assert db.execute("SELECT 1 FROM satellites WHERE norad_cat_id = 68796").fetchone()
+
+    def test_returns_none_when_neither_has_it(self, db: sqlite3.Connection) -> None:
+        source = self._fetch(
+            TLEManager(db),
+            68796,
+            AsyncMock(side_effect=httpx.ConnectError("blocked")),
+            _satnogs_bulk_resp([]),
+        )
+        assert source is None
+        assert db.execute("SELECT 1 FROM tle_data").fetchone() is None
