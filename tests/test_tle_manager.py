@@ -1971,16 +1971,23 @@ class TestSatnogsOnlyUpdates:
         assert (row["is_hidden"], row["tle_no_result_since"]) == (0, None)
         assert stats["no_tle"] == 0
 
-    def test_old_satellite_without_a_tle_gets_one_from_satnogs(
-        self, db: sqlite3.Connection
+    @pytest.mark.parametrize(("age_days", "stored"), [(30, True), (400, False)])
+    def test_old_satellite_without_a_tle_gets_a_recent_one_from_satnogs(
+        self, db: sqlite3.Connection, age_days: int, stored: bool
     ) -> None:
         _add_satellite(db, 7530)
-        _run_active(
+        epoch = datetime.now(UTC) - timedelta(days=age_days)
+        line1 = _LINE1[:18] + epoch.strftime("%y%j") + _LINE1[23:]
+        stats = _run_active(
             TLEManager(db),
-            _satnogs_bulk_resp([_bulk_record(7530, _LINE1, _LINE2, "SAT")]),
+            _satnogs_bulk_resp([_bulk_record(7530, line1, _LINE2, "SAT")]),
             celestrak_reachable=False,
         )
-        assert db.execute("SELECT 1 FROM tle_data WHERE norad_cat_id = 7530").fetchone()
+        row = db.execute("SELECT 1 FROM tle_data WHERE norad_cat_id = 7530").fetchone()
+        assert (row is not None) is stored
+        sat = db.execute("SELECT is_hidden FROM satellites WHERE norad_cat_id = 7530").fetchone()
+        assert sat["is_hidden"] == 0
+        assert stats["phase2_unresolved"] == 0
 
     def test_old_unlisted_satellite_is_left_to_the_celestrak_check_when_reachable(
         self, db: sqlite3.Connection

@@ -187,7 +187,7 @@ TLEを取得できた時点で`tle_data`行を持ってしまい、以降は「T
 | 番号帯 | Phase 2 は 1〜89999 と 10万以上（90000番台は `fetch_provisional_tles()`）。1万未満は `is_hidden=0` のみ（`fetch_legacy_tles()` が「再突入」として隠した衛星を、SATNOGS の古い TLE で復活させない） |
 | CelesTrak 由来の TLE | CelesTrak がブロック中、または48時間以上 CelesTrak が更新していなければ照会（`_CELESTRAK_STALE_AFTER`）。**SATNOGS の元期が新しい時だけ置き換える** |
 | SATNOGS に無い衛星 | CelesTrak 由来の TLE を持つなら非表示化も猶予マークもしない |
-| 1万未満で TLE なし | CelesTrak に届く時は `fetch_legacy_tles()` に任せ、ブロック中は通常の猶予・非表示ルール |
+| 1万未満で TLE なし | CelesTrak に届く時は `fetch_legacy_tles()` に任せ、ブロック中は通常の猶予・非表示ルール。SATNOGS の TLE が**1年より古ければ取り込まない**（一覧には TLE なしで残す。`_OLD_SATELLITE_MAX_TLE_AGE`。ERS 20 に1975年の TLE が付いた） |
 | METEOR/HRPT | `fetch_meteor_tles()` は CelesTrak で取れなかった分を SATNOGS から取る。起動時も CelesTrak の到達可否に関係なく実行 |
 
 **更新後の初回起動**: 起動時の TLE 取得は24時間（仮 ID は12時間）以内なら省略するが、アプリのバージョン

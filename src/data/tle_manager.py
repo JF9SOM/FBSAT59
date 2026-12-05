@@ -371,6 +371,11 @@ def _calc_quality(epoch_dt: datetime) -> str:
 _CELESTRAK_STALE_AFTER = timedelta(hours=48)
 
 
+# SATNOGS still lists elements decades old for some early satellites; older ones
+# than this are not given to a satellite below NORAD 10000 that has no TLE.
+_OLD_SATELLITE_MAX_TLE_AGE = timedelta(days=365)
+
+
 class TLEManager:
     """
     Class responsible for fetching, saving, and quality-managing TLEs.
@@ -1686,6 +1691,14 @@ class TLEManager:
                     except Exception as exc:
                         logger.warning(f"SATNOGS TLE parse error {norad}: {exc}")
                         stats["errors"] += 1
+                        continue
+
+                    if (
+                        norad < 10000
+                        and not _had_tle
+                        and datetime.now(UTC) - epoch_dt > _OLD_SATELLITE_MAX_TLE_AGE
+                    ):
+                        remaining.pop(norad)  # stays listed without a TLE
                         continue
 
                     if norad in other_source and not _is_newer_epoch(
