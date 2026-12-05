@@ -767,7 +767,8 @@ class TestFt991CtcssOffReachesBothVfos:
         sock.sendall.side_effect = lambda b: sent.append(b.decode().strip())
         with patch("rig.controller.socket.socket", return_value=sock):
             ctrl.send_ctcss_cat(tone_hz, "CN00{tone:03d};CT02;", "CT00;")
-        return sent
+        assert sent[-1] == "+f"  # the sequence ends by waiting for rigctld
+        return sent[:-1]
 
     def test_net_off_goes_to_vfo_b_then_vfo_a(self) -> None:
         sent = self._net_sent(0.0)
@@ -2561,14 +2562,15 @@ class TestHamlibNetController:
         assert sent.count(b"w SV;\n") == 2
         assert len(socks) == 2
 
-    def test_mode_verify_swaps_back_when_rx_sideband_is_wrong(self) -> None:
+    def test_mode_verify_resends_the_modes_when_rx_sideband_is_wrong(self) -> None:
         ctrl = self._make_connected_ctrl(ctcss_method="ft991")
+        done = [b"RPRT 0\n"] * 4 + [b"get_freq:\nFrequency: 435612000\nRPRT 0\n"]
         factory, sent = self._socket_factory(
             [
-                [b"RPRT 0\n"] * 6,  # send_mode_only: MD, SV, MD, SV
+                done,  # send_mode_only: MD, SV, MD, SV, barrier
                 [b"PKTLSB\n2400\n"],  # read-back: wrong sideband
                 [b"PKTLSB\n2400\n"],  # still wrong on the re-read
-                [b"RPRT 0\n"],  # the corrective SV
+                done,  # the modes sent again
                 [b"PKTUSB\n2400\n"],  # read-back after the fix
             ]
         )
@@ -2578,7 +2580,59 @@ class TestHamlibNetController:
         ):
             ctrl.send_mode_only("USB-D", "LSB-D")
         assert sent.count(b"m\n") == 3
-        assert sent.count(b"w SV;\n") == 3  # two bracketing the UL mode + the fix
+        assert sent.count(b"w MD0C;\n") == 2
+        assert sent.count(b"w SV;\n") == 4  # both sequences bracketed, no lone SV
+
+    def test_mode_verify_reports_a_rig_that_stays_wrong(self) -> None:
+        ctrl = self._make_connected_ctrl(ctcss_method="ft991")
+        done = [b"RPRT 0\n"] * 4 + [b"get_freq:\nFrequency: 435612000\nRPRT 0\n"]
+        wrong = [b"PKTLSB\n2400\n"]
+        factory, _sent = self._socket_factory([wrong, wrong, done, wrong, wrong])
+        with (
+            patch("rig.controller.socket.socket", side_effect=factory),
+            patch("rig.controller.time.sleep"),
+        ):
+            assert ctrl.verify_mode("USB-D", "LSB-D") is False
+
+    def test_connect_waits_for_a_registered_mode_setup(self) -> None:
+        ctrl = HamlibNetController(host="localhost", port=4532, ctcss_method="ft991")
+        order: list[str] = []
+        release = threading.Event()
+
+        def _setup() -> None:
+            release.wait(2.0)
+            order.append("setup done")
+
+        run = ctrl.wrap_mode_setup(_setup)  # registered before the worker starts
+
+        def _socket(*_a: Any, **_k: Any) -> MagicMock:
+            order.append("connect")
+            sock = MagicMock()
+            sock.recv.return_value = b"RPRT 0\n"
+            return sock
+
+        with patch("rig.controller.socket.socket", side_effect=_socket):
+            connecting = threading.Thread(target=ctrl.connect)
+            connecting.start()
+            connecting.join(0.2)
+            assert connecting.is_alive() and order == []
+            worker = threading.Thread(target=run)
+            worker.start()
+            release.set()
+            worker.join(2.0)
+            connecting.join(2.0)
+        assert order == ["setup done", "connect"]
+        assert ctrl.is_connected and not ctrl.mode_setup_pending
+
+    def test_a_failing_mode_setup_does_not_block_connect(self) -> None:
+        ctrl = HamlibNetController(host="localhost", port=4532, ctcss_method="ft991")
+
+        def _boom() -> None:
+            raise RuntimeError("boom")
+
+        with pytest.raises(RuntimeError):
+            ctrl.wrap_mode_setup(_boom)()
+        assert ctrl.wait_mode_setup(0.0)
 
     def test_mode_verify_ignores_a_read_that_was_too_early(self) -> None:
         ctrl = self._make_connected_ctrl(ctcss_method="ft991")

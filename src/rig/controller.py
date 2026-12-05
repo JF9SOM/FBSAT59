@@ -4277,6 +4277,8 @@ class HamlibNetController(RigController):
     """
 
     _TIMEOUT = 10.0  # seconds — allows for slow CAT backends such as FTX-1
+    # Longest connect() waits for a running mode/CTCSS setup (about 15 s on FT-991).
+    _SETUP_WAIT_TIMEOUT: float = 40.0
     # PTT-off delivery (see _ptt_off_independent()): per-attempt socket timeout,
     # number of attempts, and the pause between them.
     _PTT_OFF_TIMEOUT = 5.0
@@ -4359,6 +4361,46 @@ class HamlibNetController(RigController):
         # Doppler writes are off and the FT4 tab writes DL/UL itself, once per
         # period, through write_dl_hz()/write_ul_hz().
         self._slot_sync: bool = False
+        # Mode/CTCSS setup sequences started at transponder selection (see
+        # wrap_mode_setup()). connect() waits until none is left.
+        self._setup_cond = threading.Condition()
+        self._setup_pending: int = 0
+        self._setup_run_lock = threading.Lock()  # one setup sequence at a time
+
+    # -- Mode/CTCSS setup sequences --
+
+    def wrap_mode_setup(self, fn: Callable[[], None]) -> Callable[[], None]:
+        """Register a mode/CTCSS setup sequence and return the function that runs it.
+
+        Call this on the thread that starts the sequence, before the worker
+        thread starts: connect() then waits for it even when Connect is
+        pressed before the worker has sent its first command. The returned
+        function must be run exactly once.
+        """
+        with self._setup_cond:
+            self._setup_pending += 1
+
+        def _run() -> None:
+            try:
+                with self._setup_run_lock:
+                    fn()
+            finally:
+                with self._setup_cond:
+                    self._setup_pending -= 1
+                    self._setup_cond.notify_all()
+
+        return _run
+
+    @property
+    def mode_setup_pending(self) -> bool:
+        """True while a registered mode/CTCSS setup sequence has not finished."""
+        with self._setup_cond:
+            return self._setup_pending > 0
+
+    def wait_mode_setup(self, timeout: float) -> bool:
+        """Block until no setup sequence is left; False when *timeout* expired."""
+        with self._setup_cond:
+            return self._setup_cond.wait_for(lambda: self._setup_pending == 0, timeout)
 
     # -- Slot-synchronous CAT (FT4 ADC RX) --
 
@@ -4635,6 +4677,19 @@ class HamlibNetController(RigController):
             if self._state == RigState.CONNECTED:
                 return True
             self._state = RigState.CONNECTING
+
+        # Connecting while the mode/CTCSS sequence is still running lets
+        # S 1 Main slip between its SV ... SV pairs and leaves the FT-991 with
+        # the downlink and uplink sidebands exchanged (2026-12-05).
+        if self.mode_setup_pending:
+            logger.info("RigNet: connect waits for the mode/CTCSS setup to finish")
+            started = time.monotonic()
+            if self.wait_mode_setup(self._SETUP_WAIT_TIMEOUT):
+                logger.info(
+                    "RigNet: mode/CTCSS setup done after %.1f s", time.monotonic() - started
+                )
+            else:
+                logger.warning("RigNet: mode/CTCSS setup still running, connecting anyway")
 
         try:
             sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -5484,6 +5539,74 @@ class HamlibNetController(RigController):
                 time.sleep(0.5)
         logger.error("RigNet: FT-991 VFO swap could NOT be restored -- check VFO A/B on the rig")
 
+    def _ft991_wait_idle(self, sock: socket.socket) -> None:
+        """Wait until rigctld has carried out everything sent on *sock*.
+
+        A "w" command that the rig does not answer (SV, MD, CT) keeps rigctld
+        busy for about 2 s, longer than the client-side timeout, so the last
+        commands can still be queued when the client is done sending. rigctld
+        handles one connection's commands in order: the answer to a query sent
+        now means all earlier ones are finished.
+        """
+        sock.settimeout(self._TIMEOUT)
+        sock.sendall(b"+f\n")
+        buf = b""
+        deadline = time.monotonic() + self._TIMEOUT
+        with contextlib.suppress(OSError):
+            while time.monotonic() < deadline:
+                chunk = sock.recv(256)
+                if not chunk:
+                    break
+                buf += chunk
+                answer = buf.partition(b"get_freq:")[2]
+                if b"RPRT" in answer:
+                    break
+
+    def _ft991_write_modes(self, dl_mode: str, ul_mode: str) -> None:
+        """Write the DL mode to VFO-A and the UL mode to VFO-B (SV ... SV)."""
+        # Default to FM ("4") for modes absent from _FT991_MODE_MAP (e.g.
+        # SSTV, SSDV, AFSK, DOKA, FSK) so the rig always lands on a
+        # sensible receive mode. Mirrors the Direct-mode counterpart
+        # (_apply_mode_and_ctcss_cat_ft991's own .get(mode, "4")) — without
+        # this default, an unmapped mode silently sent no CAT command at
+        # all, leaving the rig parked in whatever mode a previous
+        # transponder selection had set (e.g. stuck in CW after testing a
+        # CW-mode transponder, then switching to an APRS/SSTV one).
+        dl_code = _FT991_MODE_MAP.get(dl_mode, "4")
+        ul_code = _FT991_MODE_MAP.get(ul_mode, "4")
+        swapped = False  # True while an odd number of SV (VFO A/B swap) has been sent
+        try:
+            sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            sock.settimeout(self._TIMEOUT)
+            sock.connect((self._host, self._port))
+            sock.settimeout(2.0)  # short per-command timeout; SV may not send RPRT
+
+            def _w(cmd: str) -> None:
+                sock.sendall(f"w {cmd}\n".encode())
+                buf = b""
+                with contextlib.suppress(OSError):
+                    while b"RPRT" not in buf:
+                        chunk = sock.recv(256)
+                        if not chunk:
+                            break
+                        buf += chunk
+
+            if dl_code:
+                _w(f"MD0{dl_code};")
+            if ul_code and self._radio_type != "tx_only":
+                swapped = True
+                _w("SV;")
+                _w(f"MD0{ul_code};")
+                _w("SV;")
+                swapped = False
+            self._ft991_wait_idle(sock)
+            sock.close()
+            logger.info("RigNet: FT-991 mode dl=%s ul=%s", dl_mode, ul_mode)
+        except Exception as exc:
+            logger.warning("RigNet: FT-991 mode send failed: %s", exc)
+            if swapped:
+                self._ft991_restore_swap()
+
     def _ft991_read_mode(self) -> str | None:
         """The mode rigctld reports for the receive VFO, or None when unreadable."""
         try:
@@ -5506,42 +5629,52 @@ class HamlibNetController(RigController):
         first = buf.decode(errors="replace").strip().split("\n")[0].strip()
         return first or None
 
-    def _ft991_verify_dl_sideband(self, dl_mode: str) -> None:
-        """Check the receive VFO ended up on the intended sideband; fix a swapped pair.
+    def verify_mode(self, dl_mode: str, ul_mode: str) -> bool:
+        """Check the FT-991 receive VFO's sideband and rewrite the modes if wrong.
 
-        Only the USB/LSB side is compared (the case that mirrors the received
-        audio). A mismatch is corrected once with an SV and re-read.
+        Only the USB/LSB side of VFO-A is compared (the case that mirrors the
+        received audio). On a mismatch the whole mode sequence is sent again
+        rather than a lone SV, which would itself swap the sidebands if the
+        reading was wrong. Run it after every SV sequence is finished.
+
+        Returns False only when the receive mode is still wrong afterwards.
+        Other rigs, a TX-only rig and an unreadable mode return True.
         """
+        if self._ctcss_method != "ft991" or self._radio_type == "tx_only":
+            return True
         expected = _SATNOGS_TO_RIGCTLD_MODE.get(dl_mode)
         sides = {"USB": "U", "PKTUSB": "U", "LSB": "L", "PKTLSB": "L"}
         if expected not in sides:
-            return
-        # The rig is still working through the SV/MD sequence when this starts: a
-        # read that comes too early can return the other VFO's mode (seen on
-        # 2026-10-08, where it caused a needless swap). Wait, and only act when
-        # two reads in a row agree that the sideband is wrong.
-        time.sleep(0.5)
-        got = self._ft991_read_mode()
-        if got is None or got not in sides:
-            return
-        if sides[got] == sides[expected]:
-            logger.info("RigNet: FT-991 receive mode verified: %s", got)
-            return
-        time.sleep(0.5)
-        got = self._ft991_read_mode()
-        if got is None or got not in sides:
-            return
-        if sides[got] == sides[expected]:
-            logger.info("RigNet: FT-991 receive mode verified on re-read: %s", got)
-            return
+            return True
+
+        def _wrong() -> str | None:
+            # A read that comes too early can return the other VFO's mode (seen
+            # on 2026-10-08): wait, and only act when two reads in a row agree.
+            got: str | None = None
+            for _attempt in range(2):
+                time.sleep(0.5)
+                got = self._ft991_read_mode()
+                if got is None or got not in sides:
+                    return None
+                if sides[got] == sides[expected]:
+                    logger.info("RigNet: FT-991 receive mode verified: %s", got)
+                    return None
+            return got
+
+        got = _wrong()
+        if got is None:
+            return True
         logger.warning(
-            "RigNet: FT-991 receive mode is %s, expected %s -- VFO A/B look swapped, swapping back",
+            "RigNet: FT-991 receive mode is %s, expected %s -- sending the modes again",
             got,
             expected,
         )
-        self._ft991_restore_swap()
-        again = self._ft991_read_mode()
-        logger.warning("RigNet: FT-991 receive mode after the fix: %s", again)
+        self._ft991_write_modes(dl_mode, ul_mode)
+        got = _wrong()
+        if got is None:
+            return True
+        logger.error("RigNet: FT-991 receive mode is still %s, expected %s", got, expected)
+        return False
 
     def send_ctcss_cat(
         self,
@@ -5601,13 +5734,16 @@ class HamlibNetController(RigController):
                     swapped = not swapped
                 with contextlib.suppress(OSError):
                     sock.recv(256)
+            if self._ctcss_method == "ft991":
+                swapped = False  # every SV has been sent; do not "restore" on a late error
+                self._ft991_wait_idle(sock)
             sock.close()
         except Exception as exc:
             logger.error("RigNet.send_ctcss_cat: %s", exc)
             if swapped:
                 self._ft991_restore_swap()
 
-    def send_mode_only(self, dl_mode: str, ul_mode: str) -> None:
+    def send_mode_only(self, dl_mode: str, ul_mode: str, verify: bool = True) -> None:
         """Set mode on both VFOs via an independent TCP connection.
 
         FT-991/FT-991A path (ctcss_method == "ft991"):
@@ -5615,6 +5751,8 @@ class HamlibNetController(RigController):
           MD0{code};           — set VFO-A (DL) mode via rigctld w command
           SV; MD0{code}; SV;  — swap to VFO-B, set UL mode, swap back
           Each command waits for RPRT in the response before proceeding.
+          verify=False leaves the receive-mode check to the caller, which runs
+          verify_mode() after the CTCSS sequence's own SVs.
           2-second per-command timeout (SV may not return RPRT on some firmwares).
 
         FTX-1F / generic path:
@@ -5623,49 +5761,9 @@ class HamlibNetController(RigController):
           On S 1 Main split: Sub=TX (uplink), Main=RX (downlink).
         """
         if self._ctcss_method == "ft991":
-            # Default to FM ("4") for modes absent from _FT991_MODE_MAP (e.g.
-            # SSTV, SSDV, AFSK, DOKA, FSK) so the rig always lands on a
-            # sensible receive mode. Mirrors the Direct-mode counterpart
-            # (_apply_mode_and_ctcss_cat_ft991's own .get(mode, "4")) — without
-            # this default, an unmapped mode silently sent no CAT command at
-            # all, leaving the rig parked in whatever mode a previous
-            # transponder selection had set (e.g. stuck in CW after testing a
-            # CW-mode transponder, then switching to an APRS/SSTV one).
-            dl_code = _FT991_MODE_MAP.get(dl_mode, "4")
-            ul_code = _FT991_MODE_MAP.get(ul_mode, "4")
-            swapped = False  # True while an odd number of SV (VFO A/B swap) has been sent
-            try:
-                sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-                sock.settimeout(self._TIMEOUT)
-                sock.connect((self._host, self._port))
-                sock.settimeout(2.0)  # short per-command timeout; SV may not send RPRT
-
-                def _w(cmd: str) -> None:
-                    sock.sendall(f"w {cmd}\n".encode())
-                    buf = b""
-                    with contextlib.suppress(OSError):
-                        while b"RPRT" not in buf:
-                            chunk = sock.recv(256)
-                            if not chunk:
-                                break
-                            buf += chunk
-
-                if dl_code:
-                    _w(f"MD0{dl_code};")
-                if ul_code and self._radio_type != "tx_only":
-                    swapped = True
-                    _w("SV;")
-                    _w(f"MD0{ul_code};")
-                    _w("SV;")
-                    swapped = False
-                sock.close()
-                logger.info("RigNet: FT-991 mode dl=%s ul=%s", dl_mode, ul_mode)
-            except Exception as exc:
-                logger.warning("RigNet: FT-991 mode send failed: %s", exc)
-                if swapped:
-                    self._ft991_restore_swap()
-            if self._radio_type != "tx_only":
-                self._ft991_verify_dl_sideband(dl_mode)
+            self._ft991_write_modes(dl_mode, ul_mode)
+            if verify:
+                self.verify_mode(dl_mode, ul_mode)
             return
         # Default to FM for modes absent from _SATNOGS_TO_RIGCTLD_MODE (e.g.
         # SSTV, SSDV, DOKA, FSK) — see the ft991 branch above for why an

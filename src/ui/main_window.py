@@ -844,6 +844,7 @@ class MainWindow(QMainWindow):
     _satellite_list_refresh: Signal = Signal()
     # Signal used to pass rig control errors from a background thread to the UI thread.
     _rig_error: Signal = Signal(str)
+    _rig2_setup_done: Signal = Signal()
     # Signal used to pass SATNOGS sync results from a background thread to the status bar.
     _satnogs_status: Signal = Signal(str)
     # Signals used by the SatNOGS UUID background fetch to update the UI thread.
@@ -1191,6 +1192,7 @@ class MainWindow(QMainWindow):
         # Connect signal that receives satellite list refresh requests from background threads
         self._satellite_list_refresh.connect(self._load_satellites)
         self._rig_error.connect(self._on_rig_error)
+        self._rig2_setup_done.connect(self._on_rig2_setup_done)
         self._doppler_computed.connect(self._on_doppler_computed)
         self._sdr_lock_offset_computed.connect(self._on_sdr_lock_offset_computed)
         self._satnogs_status.connect(self._on_satnogs_status)
@@ -2684,9 +2686,37 @@ class MainWindow(QMainWindow):
             # _on_transmitter_changed is triggered by set_transmitters
 
         # 3. Connect rig if not already connected
-        if self._rig_controller is not None and not self._rig_controller.is_connected:
-            self._rig_controller.connect()
+        rig = self._rig_controller
+        if rig is not None and not rig.is_connected and not self._connect_after_mode_setup(1, rig):
+            rig.connect()
             self._radio_control.refresh_status()
+
+    def _connect_after_mode_setup(self, slot: int, rig: RigController) -> bool:
+        """Connect a NET rig in the background while its mode setup is still running.
+
+        connect() would wait for the setup, which must not happen on the UI
+        thread. Returns False when there is nothing to wait for and the caller
+        should connect as usual.
+        """
+        from rig.controller import HamlibNetController
+
+        if not isinstance(rig, HamlibNetController) or not rig.mode_setup_pending:
+            return False
+        if slot == 1:
+            self._radio_control._on_connect_rig1()  # already connects in a thread
+            return True
+
+        def _connect() -> None:
+            rig.wait_mode_setup(rig._SETUP_WAIT_TIMEOUT)
+            self._rig2_setup_done.emit()
+
+        threading.Thread(target=_connect, daemon=True).start()
+        return True
+
+    def _on_rig2_setup_done(self) -> None:
+        """Connect Rig 2 once its mode setup has finished (UI thread)."""
+        if self._rig2_controller is not None and not self._rig2_controller.is_connected:
+            self._radio_control._on_connect_rig2()
 
     def _check_notifications(self) -> None:
         """Fire AOS/LOS desktop notifications for Target and Group passes."""
@@ -6716,7 +6746,12 @@ class MainWindow(QMainWindow):
                         rig._send_freq_preset_direct(dl_hz, ul_hz)
                     if self._nonsatmode_gen != _gen:
                         return
-                    rig.send_mode_only(dl_mode, ul_mode)
+                    net_rig = rig if isinstance(rig, HamlibNetController) else None
+                    if net_rig is not None:
+                        # Verified below, after the CTCSS sequence's own SVs.
+                        net_rig.send_mode_only(dl_mode, ul_mode, verify=False)
+                    else:
+                        rig.send_mode_only(dl_mode, ul_mode)
                     if self._nonsatmode_gen != _gen:
                         return
                     # Dispatch CTCSS the same way _on_ctcss_send() does: CAT
@@ -6735,8 +6770,25 @@ class MainWindow(QMainWindow):
                         rig.send_ctcss_cat(ctcss_hz, cat_on, cat_off)
                     else:
                         rig.set_ctcss_tone(ctcss_hz)
+                    if net_rig is None or self._nonsatmode_gen != _gen:
+                        return
+                    if not net_rig.verify_mode(dl_mode, ul_mode):
+                        self._rig_error.emit(
+                            "receive mode is on the wrong sideband - check the rig's VFO modes"
+                        )
 
-                threading.Thread(target=_do_nonsatmode, daemon=True).start()
+                threading.Thread(
+                    target=self._rig_setup_target(rig, _do_nonsatmode), daemon=True
+                ).start()
+
+    @staticmethod
+    def _rig_setup_target(rig: RigController, fn: Callable[[], None]) -> Callable[[], None]:
+        """Thread target for a mode/CTCSS sequence; a NET rig's connect() waits for it."""
+        from rig.controller import HamlibNetController
+
+        if isinstance(rig, HamlibNetController):
+            return rig.wrap_mode_setup(fn)
+        return fn
 
     def _apply_transponder_state_split(
         self,
@@ -6819,7 +6871,7 @@ class MainWindow(QMainWindow):
                     logger.error("Split mode/CTCSS: unexpected error: %s", exc)
                     self._rig_error.emit(str(exc))
 
-            threading.Thread(target=_do_split, daemon=True).start()
+            threading.Thread(target=self._rig_setup_target(rig, _do_split), daemon=True).start()
 
     def _send_mode_only_to_rig(self) -> None:
         """Set mode on both VFOs via an independent connection on transponder change.
@@ -6924,7 +6976,7 @@ class MainWindow(QMainWindow):
                 except Exception as exc:
                     self._rig_error.emit(f"send_ctcss_cat: {exc}")
 
-            threading.Thread(target=_send_cat, daemon=True).start()
+            threading.Thread(target=self._rig_setup_target(rig, _send_cat), daemon=True).start()
 
         elif method == "hamlib":
             # Hamlib CTCSS: HamlibDirectController.set_ctcss_tone() handles both
@@ -8811,7 +8863,7 @@ class MainWindow(QMainWindow):
                 except Exception as exc:
                     self._rig_error.emit(str(exc))
 
-            threading.Thread(target=_send, daemon=True).start()
+            threading.Thread(target=self._rig_setup_target(rig, _send), daemon=True).start()
 
     def _on_ctcss_activate(self) -> None:
         """Send the satellite's activation tone (tone_hz from CTCSS_DB)."""
@@ -10258,7 +10310,7 @@ class MainWindow(QMainWindow):
                 logger.info(
                     "Autotrack: skipping Rig 1 SDR auto-connect (METEOR/HRPT reception enabled)"
                 )
-            else:
+            elif not self._connect_after_mode_setup(1, self._rig_controller):
                 self._rig_controller.connect()
                 if self._rig_controller.is_connected:
                     self._radio_control.refresh_status()
@@ -10273,7 +10325,7 @@ class MainWindow(QMainWindow):
                 logger.info(
                     "Autotrack: skipping Rig 2 SDR auto-connect (METEOR/HRPT reception enabled)"
                 )
-            else:
+            elif not self._connect_after_mode_setup(2, self._rig2_controller):
                 self._rig2_controller.connect()
                 if self._rig2_controller.is_connected:
                     self._radio_control.refresh_status()
