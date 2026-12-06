@@ -2959,13 +2959,21 @@ class MainWindow(QMainWindow):
         now = datetime.now(UTC)
         if skipped is not None and skipped[0] == norad and now <= skipped[1]:
             return False
+        # Ask a few seconds ahead: the tick can land just before the computed AOS
+        # (the elevation rounds to 0.0), and get_current_pass() needs aos <= now.
+        probe = now + timedelta(seconds=5)
         try:
-            current = self._pass_predictor.get_current_pass(norad, now)
+            current = self._pass_predictor.get_current_pass(norad, probe)
+            if current is not None:
+                return True
+            # No pass at Min El. Tell "pass too low" from "pass not found yet" so
+            # that only the former is remembered for the rest of the pass.
+            any_pass = self._pass_predictor.get_current_pass(norad, probe, min_elevation_deg=0.0)
         except Exception as exc:
             logger.warning("Autotrack pass elevation check failed (norad=%s): %s", norad, exc)
             return True
-        if current is not None:
-            return True
+        if any_pass is None:
+            return False  # not remembered: checked again on the next tick
         # Unknown LOS: hold the verdict for a typical LEO pass length.
         self._autotrack_skipped_pass = (norad, now + timedelta(minutes=20))
         logger.info(

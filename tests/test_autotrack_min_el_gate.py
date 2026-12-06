@@ -9,18 +9,25 @@ from ui.main_window import MainWindow
 
 
 class _Predictor:
-    def __init__(self, current: object | None) -> None:
+    def __init__(self, current: object | None, low: object | None = None) -> None:
         self._current = current
+        self._low = low  # a pass that exists but is below Min El
         self.calls = 0
+        self.times: list[Any] = []
 
-    def get_current_pass(self, norad: int, now: Any) -> object | None:
+    def get_current_pass(
+        self, norad: int, now: Any, min_elevation_deg: float | None = None
+    ) -> object | None:
         self.calls += 1
-        return self._current
+        self.times.append(now)
+        if min_elevation_deg is None:
+            return self._current
+        return self._current or self._low
 
 
-def _fake_window(current: object | None) -> Any:
+def _fake_window(current: object | None, low: object | None = None) -> Any:
     win = SimpleNamespace(
-        _pass_predictor=_Predictor(current),
+        _pass_predictor=_Predictor(current, low),
         _autotrack_skipped_pass=None,
         _autotrack_aos_fired=False,
         _autotrack_meteor_record=False,
@@ -39,11 +46,11 @@ def _fake_window(current: object | None) -> Any:
 
 
 def test_pass_below_min_el_does_not_fire() -> None:
-    win = _fake_window(None)
+    win = _fake_window(None, low=object())
     assert MainWindow._maybe_fire_autotrack_aos(win, 25544, "ISS", 3.0) is False
     # The verdict is cached: the next tick does not recompute the pass.
     assert MainWindow._maybe_fire_autotrack_aos(win, 25544, "ISS", 4.0) is False
-    assert win._pass_predictor.calls == 1
+    assert win._pass_predictor.calls == 2
     assert win.fired == 0
     assert win._autotrack_aos_fired is False
 
@@ -53,3 +60,21 @@ def test_pass_reaching_min_el_fires() -> None:
     assert MainWindow._maybe_fire_autotrack_aos(win, 25544, "ISS", 3.0) is True
     assert win.fired == 1
     assert win._autotrack_aos_fired is True
+
+
+def test_pass_not_found_yet_is_not_remembered() -> None:
+    # A tick just before the computed AOS finds no pass at all: not a low pass.
+    win = _fake_window(None, low=None)
+    assert MainWindow._maybe_fire_autotrack_aos(win, 25544, "ISS", 0.0) is False
+    assert win._autotrack_skipped_pass is None
+    win._pass_predictor._current = object()
+    assert MainWindow._maybe_fire_autotrack_aos(win, 25544, "ISS", 0.5) is True
+
+
+def test_pass_is_looked_up_a_few_seconds_ahead() -> None:
+    from datetime import UTC, datetime
+
+    win = _fake_window(object())
+    before = datetime.now(UTC)
+    MainWindow._maybe_fire_autotrack_aos(win, 25544, "ISS", 0.0)
+    assert (win._pass_predictor.times[0] - before).total_seconds() >= 4.0
