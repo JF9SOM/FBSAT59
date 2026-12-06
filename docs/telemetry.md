@@ -2047,13 +2047,13 @@ MARINA の実録音を CW TLM で解読したとき、CW Decoder タブでは `D
 使わず、`telemetry_log.parsed_json`（`{項目名: {"value", "unit"}}`）を QtCharts で描く。
 
 - 実装: `src/comms/telemetry/graph_data.py`（Qt 非依存。系列の読み込み・分類・既定選択）、
-  （`repaired`）の HADES 行は信頼できないので除く。デコーダーの無い衛星（例: 57172 UmKA-1 の gr）は出ない
-  `TelemetryGraphPage.set_satellite(conn, norad)` を呼ぶ。タブは常に有効（データが無ければ
   `src/ui/telemetry_graph_page.py`（ページ）、`TelemetryTab.set_satellite()` が
+  `TelemetryGraphPage.set_satellite(conn, norad)` を呼ぶ。タブは常に有効（データが無ければ
+  その旨を表示。初受信後に選び直さなくても出る）。表示中は 5 秒ごとに `MAX(id)` を見て新フレームを反映
 - **gr-satellites／HADES FSK の行（2026-12-06）**: これらは項目値ではなくバイト列とテキストだけをログに
   保存するため、`graph_data._decode_saved_frame()` が Graph 読み込み時に保存バイトから項目を再デコードする
   （HADES は `hades_fields.decode_payload`、gr は衛星の書式ファイル＋`decode_telemetry`）。ビット訂正済み
-  その旨を表示。初受信後に選び直さなくても出る）。表示中は 5 秒ごとに `MAX(id)` を見て新フレームを反映
+  （`repaired`）の HADES 行は信頼できないので除く。デコーダーの無い衛星（例: 57172 UmKA-1 の gr）は出ない
 - **単位でなく項目名で分ける**: 実データ（GPD の DB・1118 フレーム）では値の約 9 割の `unit` が空で、
   電圧と温度が同じ「単位なし」になるため、`classify_field()` が名前のキーワードで
   電力 / 温度 / 姿勢・センサー / 無線 / CPU・メモリ / その他 / カウンターに分ける。
