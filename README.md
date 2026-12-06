@@ -169,6 +169,8 @@ and run the installer.
 
 ### macOS
 
+**Apple Silicon (M1 or later) only** — the macOS build does not run on Intel Macs.
+
 Download `FBSAT59.dmg` from the
 [Releases](https://github.com/JF9SOM/fbsat59/releases/latest) page,
 open it, and drag the app to Applications.

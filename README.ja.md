@@ -165,6 +165,8 @@ DLL不足エラーで起動に失敗します（上記の注記参照）。
 
 ### macOS
 
+**Apple Silicon（M1以降）専用**です。Intel Mac では動作しません。
+
 [Releases](https://github.com/JF9SOM/fbsat59/releases/latest) ページから
 `FBSAT59.dmg` をダウンロードし、開いてアプリケーションフォルダにドラッグしてください。
 
