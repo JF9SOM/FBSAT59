@@ -1,0 +1,173 @@
+"""Field series, grouping and default choice of the Telemetry tab's Graph page."""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+
+import pytest
+
+from comms.telemetry.graph_data import (
+    CAT_COUNTER,
+    CAT_POWER,
+    CAT_TEMPERATURE,
+    classify_field,
+    default_selection,
+    grouped,
+    load_series,
+    plottable,
+)
+
+NORAD = 68795
+
+
+def _conn(
+    frames: list[tuple[str, dict[str, object] | None]], norad: int = NORAD
+) -> sqlite3.Connection:
+    conn = sqlite3.connect(":memory:")
+    conn.execute(
+        "CREATE TABLE telemetry_log (id INTEGER PRIMARY KEY AUTOINCREMENT, received_at TEXT,"
+        " norad_cat_id INTEGER, callsign TEXT, raw_hex TEXT, parsed_json TEXT, signal_db REAL)"
+    )
+    for when, fields in frames:
+        conn.execute(
+            "INSERT INTO telemetry_log (received_at, norad_cat_id, callsign, raw_hex, parsed_json)"
+            " VALUES (?, ?, 'X', '00', ?)",
+            (when, norad, None if fields is None else json.dumps(fields)),
+        )
+    return conn
+
+
+def _f(value: object, unit: str = "") -> dict[str, object]:
+    return {"value": value, "unit": unit}
+
+
+@pytest.mark.parametrize(
+    ("name", "category"),
+    [
+        ("battery_voltage", "power"),
+        ("psu_battery", "power"),
+        ("eps_bat_charge", "power"),
+        ("bcn_pwr_mntr1_all_pnl_curr", "power"),
+        ("battery_temp", "temperature"),
+        ("eps_temp_bat", "temperature"),
+        ("psu_uptime", "counter"),
+        ("bcn_cmd_recv_cnt", "counter"),
+        ("sequence_count", "counter"),
+        ("lod_mag_x", "attitude"),
+        ("angvel_x", "attitude"),
+        ("obc_free_heap", "system"),
+        ("something_odd", "other"),
+    ],
+)
+def test_classify_field(name: str, category: str) -> None:
+    assert classify_field(name) == category
+
+
+def test_load_series_reads_numbers_in_time_order() -> None:
+    conn = _conn(
+        [
+            ("2026-10-02T00:00:00+00:00", {"battery_voltage": _f(7.8, "V")}),
+            ("2026-10-01T00:00:00+00:00", {"battery_voltage": _f(7.6, "V")}),
+        ]
+    )
+    series = load_series(conn, NORAD)
+    assert [v for _t, v in series["battery_voltage"].points] == [7.6, 7.8]
+    assert series["battery_voltage"].unit == "V"
+
+
+def test_load_series_skips_text_bool_and_other_satellites() -> None:
+    conn = _conn(
+        [
+            (
+                "2026-10-01T00:00:00+00:00",
+                {"callsign": _f("JA1", ""), "flag": _f(True), "v": _f(1)},
+            ),
+            ("2026-10-01T00:00:00+00:00", None),
+        ]
+    )
+    conn.execute(
+        "INSERT INTO telemetry_log (received_at, norad_cat_id, parsed_json)"
+        " VALUES ('2026-10-01T00:00:00+00:00', 1, '{\"v\": {\"value\": 9}}')"
+    )
+    series = load_series(conn, NORAD)
+    assert set(series) == {"v"}
+    assert series["v"].points[0][1] == 1.0
+
+
+def test_load_series_since_and_bad_input() -> None:
+    conn = _conn([("2026-10-01T00:00:00+00:00", {"v": _f(1)}), ("bad time", {"v": _f(2)})])
+    conn.execute(
+        "INSERT INTO telemetry_log (received_at, norad_cat_id, parsed_json)"
+        " VALUES ('2026-10-05T00:00:00+00:00', ?, 'not json')",
+        (NORAD,),
+    )
+    assert len(load_series(conn, NORAD)["v"].points) == 1
+    assert load_series(conn, NORAD, since=2e9) == {}
+    assert load_series(object(), NORAD) == {}
+    assert load_series(sqlite3.connect(":memory:"), NORAD) == {}
+
+
+def test_mixed_units_are_listed_not_converted() -> None:
+    conn = _conn(
+        [
+            ("2026-10-01T00:00:00+00:00", {"battery_current": _f(0.5, "A")}),
+            ("2026-10-02T00:00:00+00:00", {"battery_current": _f(250, "mA")}),
+        ]
+    )
+    item = load_series(conn, NORAD)["battery_current"]
+    assert item.unit == "A, mA"
+    assert [v for _t, v in item.points] == [0.5, 250.0]
+    assert not item.is_state
+
+
+def test_plottable_drops_constants_and_states() -> None:
+    conn = _conn(
+        [
+            ("2026-10-01T00:00:00+00:00", {"a": _f(1), "sap_x": _f(1, "generating"), "t": _f(5)}),
+            (
+                "2026-10-02T00:00:00+00:00",
+                {"a": _f(1), "sap_x": _f(0, "not generating"), "t": _f(6)},
+            ),
+        ]
+    )
+    assert set(plottable(load_series(conn, NORAD))) == {"t"}
+
+
+def test_default_selection_prefers_battery_fields_and_never_counters() -> None:
+    frames = [
+        (
+            f"2026-10-0{i + 1}T00:00:00+00:00",
+            {
+                "battery_voltage": _f(7 + i * 0.1, "V"),
+                "battery_temp": _f(20 + i, "°C"),
+                "battery_current": _f(i * 0.1, "A"),
+                "bus_temp": _f(30 + i),
+                "uptime": _f(i * 100, "s"),
+                "obc_temp": _f(40 + i),
+            },
+        )
+        for i in range(5)
+    ]
+    series = plottable(load_series(_conn(frames), NORAD))
+    chosen = default_selection(series)
+    assert chosen == ["battery_voltage", "battery_temp", "battery_current"]
+    assert "uptime" not in chosen
+
+
+def test_default_selection_falls_back_to_power_and_temperature() -> None:
+    frames = [
+        (f"2026-10-0{i + 1}T00:00:00+00:00", {"zz_v": _f(i), "obc_temp": _f(i), "x_cnt": _f(i)})
+        for i in range(3)
+    ]
+    series = plottable(load_series(_conn(frames), NORAD))
+    assert default_selection(series) == ["obc_temp"]
+
+
+def test_grouped_order_puts_counters_last() -> None:
+    frames = [
+        (f"2026-10-0{i + 1}T00:00:00+00:00", {"x_cnt": _f(i), "cell_temp": _f(i), "vbat_v": _f(i)})
+        for i in range(3)
+    ]
+    order = [c for c, _m in grouped(plottable(load_series(_conn(frames), NORAD)))]
+    assert order == [CAT_POWER, CAT_TEMPERATURE, CAT_COUNTER]

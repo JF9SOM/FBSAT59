@@ -2030,3 +2030,38 @@ MARINA の実録音を CW TLM で解読したとき、CW Decoder タブでは `D
   300 行を超える長い表だけは、ウィンドウの端をドラッグしても重くならないよう、短い待ちの後に測る（`_SYNC_FIT_ROWS`）。
   GPD でのオフスクリーン描画では高さが常に正しく、症状は再現できなかった（測定は 44 行で約 4 ms）。実画面での確認が要る。
 
+
+---
+
+## 「Graph」サブタブ（2026-12-06 追加）
+
+受信フレームの数値項目を時系列グラフにする。Telemetry タブの内側タブ（`_log_tabs`）の末尾
+（Received Frames / ASCII View / Decoded Fields / Files / **Graph**）。外部ソフト（Grafana・Yamcs）は
+使わず、`telemetry_log.parsed_json`（`{項目名: {"value", "unit"}}`）を QtCharts で描く。
+
+- 実装: `src/comms/telemetry/graph_data.py`（Qt 非依存。系列の読み込み・分類・既定選択）、
+  `src/ui/telemetry_graph_page.py`（ページ）、`TelemetryTab.set_satellite()` が
+  `TelemetryGraphPage.set_satellite(conn, norad)` を呼ぶ。タブは常に有効（データが無ければ
+  その旨を表示。初受信後に選び直さなくても出る）。表示中は 5 秒ごとに `MAX(id)` を見て新フレームを反映
+- **単位でなく項目名で分ける**: 実データ（GPD の DB・1118 フレーム）では値の約 9 割の `unit` が空で、
+  電圧と温度が同じ「単位なし」になるため、`classify_field()` が名前のキーワードで
+  電力 / 温度 / 姿勢・センサー / 無線 / CPU・メモリ / その他 / カウンターに分ける。
+  順序が重要（温度 → カウンター → 電力…）。`psu_uptime` が `psu_` で電力に入らないよう、
+  カウンターを電力より先に判定する
+- **一覧に出す項目**: 値が一度でも変化し、かつ「単位が状態ラベル」でないもの。
+  `sap_x`（単位が「発電中」「非発電」と変わる）や日付が単位の項目は状態として除外
+- **1 項目 = 1 グラフ**（縦軸は 1 本。単位の違うものを重ねない）。選択は衛星ごとに
+  `app_settings` の `telemetry_graph_items_{norad}` に保存。未選択の初回は
+  `default_selection()`: バッテリー電圧・バッテリー温度・バッテリー電流の名前パターン、
+  足りなければ温度・電力の項目で 3 つまで補う。カウンターは既定で選ばない
+- 期間の既定は「すべて」（`telemetry_graph_period_days`、0=すべて）。衛星の受信は数日〜数週間に
+  1 回のことが多く、7 日だと空になりやすいため
+- **単位の換算はしない**: 同じ項目で単位表記が混在してもそのまま描き、単位欄に `A, mA` と並べて
+  不一致を見えるようにしてある
+- **実データで見つかった定義の食い違い（未修正）**: OrigamiSat-2（68795）の `battery_current` は
+  `telemetry_formats/68795.json` の 2 箇所で単位が違う（offset 30 の float32 は `mA`、5814 行付近の
+  ビットフィールド定義は `A` だが scale 0.0915・add -2999.95 は mA の範囲に見える）。
+  グラフでは -5〜158 と -97〜-188 が混ざる。定義の確認が必要
+- `temp_battery`（OrigamiSat-2）は単位が空で値が 132〜134。換算前の生値の可能性がある（未確認）
+- テスト: `tests/test_telemetry_graph_data.py`（純ロジック）、`tests/test_telemetry_graph_page.py`
+  （`qtbot`）。ローカルでは `QT_QPA_PLATFORM=offscreen` で実行した

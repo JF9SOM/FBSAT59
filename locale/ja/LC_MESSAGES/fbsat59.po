@@ -9121,3 +9121,63 @@ msgstr "このファイルにARICA-2の画像パケットは見つかりませ�
 #, python-brace-format
 msgid "{frames} frames read: {packets} ARICA-2 picture packets ({new} new)."
 msgstr "{frames}フレームを読み込み: ARICA-2の画像パケット{packets}個（うち新規{new}個）。"
+
+#: src/ui/telemetry_graph_page.py
+msgid "Battery / power"
+msgstr "バッテリー・電力"
+
+#: src/ui/telemetry_graph_page.py
+msgid "Temperature"
+msgstr "温度"
+
+#: src/ui/telemetry_graph_page.py
+msgid "Attitude / sensors"
+msgstr "姿勢・センサー"
+
+#: src/ui/telemetry_graph_page.py
+msgid "Other"
+msgstr "その他"
+
+#: src/ui/telemetry_graph_page.py
+msgid "Counters / time (not graphed by default)"
+msgstr "カウンター・時刻（既定ではグラフにしない）"
+
+#: src/ui/telemetry_graph_page.py
+msgid "Period:"
+msgstr "期間:"
+
+#: src/ui/telemetry_graph_page.py
+msgid "Last 7 days"
+msgstr "直近7日"
+
+#: src/ui/telemetry_graph_page.py
+msgid "Last 30 days"
+msgstr "直近30日"
+
+#: src/ui/telemetry_graph_page.py
+msgid "All"
+msgstr "すべて"
+
+#: src/ui/telemetry_graph_page.py
+msgid "{shown} of {total} fields graphed"
+msgstr "{total} 項目中 {shown} 項目をグラフ表示"
+
+#: src/ui/telemetry_graph_page.py
+msgid "No numeric telemetry fields were logged for this satellite in this period."
+msgstr "この期間に記録された、この衛星の数値テレメトリー項目はありません。"
+
+#: src/ui/telemetry_graph_page.py
+msgid "Tick fields on the left to graph them."
+msgstr "左の項目にチェックを入れるとグラフが表示されます。"
+
+#: src/ui/telemetry_tab.py
+msgid "Graph"
+msgstr "グラフ"
+
+#: src/ui/telemetry_graph_page.py
+msgid "Radio signal"
+msgstr "無線信号"
+
+#: src/ui/telemetry_graph_page.py
+msgid "CPU / memory"
+msgstr "CPU・メモリ"

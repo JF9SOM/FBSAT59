@@ -130,6 +130,7 @@ from data import norad_alias
 from i18n import _
 from ui.sat_search_dialog import SatSearchDialog
 from ui.telemetry_files_page import TelemetryFilesPage, file_transfer_def
+from ui.telemetry_graph_page import TelemetryGraphPage
 
 logger = logging.getLogger(__name__)
 
@@ -876,6 +877,11 @@ class TelemetryTab(QWidget):
         # the tab is enabled only for a satellite whose format file has "file_transfer".
         self._files_page = TelemetryFilesPage()
         self._log_tabs.addTab(self._files_page, _("Files"))
+        # "Graph": the decoded numeric fields over time, drawn from the frames in telemetry_log.
+        # Always enabled (it says so when there is nothing to draw yet), so the first frames of
+        # a new satellite show up without reselecting it.
+        self._graph_page = TelemetryGraphPage()
+        self._log_tabs.addTab(self._graph_page, _("Graph"))
         self._decode_tables: dict[str, QTableWidget] = {}
         self._decode_field_rows: dict[str, dict[str, int]] = {}
         self._decode_tabs_norad: int | None = None
@@ -993,6 +999,7 @@ class TelemetryTab(QWidget):
         self._selected_norad = norad
         self._selected_name = name
         self._rebuild_decode_tabs(norad)
+        self._graph_page.set_satellite(self._conn, norad)
         if norad:
             for kind, combo in self._sat_combos():
                 for i in range(combo.count()):
