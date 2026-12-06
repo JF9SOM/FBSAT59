@@ -65,7 +65,7 @@ def _category_title(category: str) -> str:
         CAT_RADIO: _("Radio signal"),
         CAT_SYSTEM: _("CPU / memory"),
         CAT_OTHER: _("Other"),
-        CAT_COUNTER: _("Counters / time (not graphed by default)"),
+        CAT_COUNTER: _("Counters / time"),
     }
     return titles.get(category, category)
 

@@ -9139,8 +9139,8 @@ msgid "Other"
 msgstr "その他"
 
 #: src/ui/telemetry_graph_page.py
-msgid "Counters / time (not graphed by default)"
-msgstr "カウンター・時刻（既定ではグラフにしない）"
+msgid "Counters / time"
+msgstr "カウンター・時刻"
 
 #: src/ui/telemetry_graph_page.py
 msgid "Period:"
