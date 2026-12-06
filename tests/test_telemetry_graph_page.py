@@ -19,7 +19,8 @@ def conn() -> sqlite3.Connection:
     c = sqlite3.connect(":memory:")
     c.execute(
         "CREATE TABLE telemetry_log (id INTEGER PRIMARY KEY AUTOINCREMENT, received_at TEXT,"
-        " norad_cat_id INTEGER, callsign TEXT, raw_hex TEXT, parsed_json TEXT, signal_db REAL)"
+        " norad_cat_id INTEGER, callsign TEXT, raw_hex TEXT, frame_hex TEXT, kind TEXT,"
+        " parsed_json TEXT, signal_db REAL)"
     )
     c.execute("CREATE TABLE app_settings (key TEXT PRIMARY KEY, value TEXT, updated_at TEXT)")
     for i in range(4):

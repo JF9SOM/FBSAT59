@@ -9,6 +9,8 @@ turns those rows into one series per field and decides which fields are worth pl
   never selected by default;
 * a field whose "unit" is really a state label (``"generating"``, a date, ...) is a state,
   not a measurement, and is left out;
+* gr-satellites and HADES FSK frames are logged as raw bytes and text, not as field values, so
+  their fields are decoded again from the saved bytes (:func:`_decode_saved_frame`);
 * values are plotted as stored.  A field whose frames carry different units (OrigamiSat-2's
   battery current is labelled "A" in one beacon format and "mA" in another) is not converted:
   the units are listed together ("A, mA") so the mismatch is visible instead of hidden.
@@ -193,22 +195,23 @@ def load_series(
         return series
     try:
         rows = conn.execute(
-            "SELECT received_at, parsed_json FROM telemetry_log "
-            "WHERE norad_cat_id = ? AND parsed_json IS NOT NULL ORDER BY received_at, id",
+            "SELECT received_at, parsed_json, kind, raw_hex, frame_hex FROM telemetry_log "
+            "WHERE norad_cat_id = ? ORDER BY received_at, id",
             (norad,),
         ).fetchall()
     except sqlite3.Error:
         return series
-    for received_at, parsed in rows:
+    for received_at, parsed, kind, raw_hex, frame_hex in rows:
         when = _parse_time(str(received_at))
         if when is None or (since is not None and when < since):
             continue
         try:
-            data = json.loads(parsed)
+            data = json.loads(parsed) if parsed else {}
         except (TypeError, ValueError):
-            continue
+            data = {}
         if not isinstance(data, dict):
             continue
+        entries: list[tuple[str, float, str]] = []
         for name, entry in data.items():
             if not isinstance(entry, dict):
                 continue
@@ -216,8 +219,10 @@ def load_series(
             if isinstance(value, bool) or not isinstance(value, int | float):
                 continue
             unit = entry.get("unit")
-            unit = unit if isinstance(unit, str) else ""
-            scaled = float(value)
+            entries.append((name, float(value), unit if isinstance(unit, str) else ""))
+        if not entries and kind in ("gr", "hades") and not data.get("repaired"):
+            entries = _decode_saved_frame(norad, str(kind), raw_hex, frame_hex)
+        for name, scaled, unit in entries:
             item = series.get(name)
             if item is None:
                 item = FieldSeries(name, classify_field(name))
@@ -225,6 +230,55 @@ def load_series(
             item.units_seen.add(unit)
             item.points.append((when, scaled))
     return series
+
+
+def _decode_saved_frame(
+    norad: int, kind: str, raw_hex: object, frame_hex: object
+) -> list[tuple[str, float, str]]:
+    """Decode the numeric fields of a logged gr-satellites or HADES FSK frame again.
+
+    These rows keep only the bytes (and a text line), so the fields come from the same decoders
+    the tab uses on reception: ``hades_fields`` for HADES, the satellite's format file for
+    gr-satellites (tried on the whole AX.25 frame's payload, then on the bytes as they are).
+    Returns ``(name, value, unit)``; text fields are left out.  A frame no decoder knows gives [].
+    """
+    text = str(frame_hex or raw_hex or "")
+    try:
+        data = bytes.fromhex(text)
+    except ValueError:
+        return []
+    if not data:
+        return []
+    try:
+        if kind == "hades":
+            from comms.telemetry.hades_fields import decode_payload
+
+            decoded = decode_payload(data)
+            if decoded is None:
+                return []
+            return [
+                (f.name, float(f.value), f.unit)
+                for f in decoded[1]
+                if isinstance(f.value, int | float) and not isinstance(f.value, bool)
+            ]
+        from comms.aprs.parser import decode_ax25
+        from comms.telemetry.decoder import decode_telemetry
+
+        candidates: list[tuple[str, bytes, object]] = []
+        frame = decode_ax25(data)
+        if frame is not None:
+            candidates.append((frame.src, frame.payload, frame))
+        candidates.append(("", data, None))
+        for callsign, payload, ax25 in candidates:
+            result = decode_telemetry(callsign, payload, norad, ax25=ax25)
+            numbers = [
+                (f.name, float(f.scaled_value), f.unit) for f in result.fields if not f.is_string
+            ]
+            if numbers:
+                return numbers
+    except Exception:  # a frame a decoder chokes on is skipped, never fatal to the page
+        return []
+    return []
 
 
 def plottable(series: dict[str, FieldSeries]) -> dict[str, FieldSeries]:

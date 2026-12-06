@@ -27,7 +27,8 @@ def _conn(
     conn = sqlite3.connect(":memory:")
     conn.execute(
         "CREATE TABLE telemetry_log (id INTEGER PRIMARY KEY AUTOINCREMENT, received_at TEXT,"
-        " norad_cat_id INTEGER, callsign TEXT, raw_hex TEXT, parsed_json TEXT, signal_db REAL)"
+        " norad_cat_id INTEGER, callsign TEXT, raw_hex TEXT, frame_hex TEXT, kind TEXT,"
+        " parsed_json TEXT, signal_db REAL)"
     )
     for when, fields in frames:
         conn.execute(
@@ -171,3 +172,44 @@ def test_grouped_order_puts_counters_last() -> None:
     ]
     order = [c for c, _m in grouped(plottable(load_series(_conn(frames), NORAD)))]
     assert order == [CAT_POWER, CAT_TEMPERATURE, CAT_COUNTER]
+
+
+def _raw_conn(
+    kind: str, norad: int, frames: list[tuple[str, str, dict[str, object]]]
+) -> sqlite3.Connection:
+    """Rows as the Telemetry tab logs gr-satellites / HADES frames: bytes and text, no fields."""
+    conn = _conn([])
+    for when, raw_hex, parsed in frames:
+        conn.execute(
+            "INSERT INTO telemetry_log (received_at, norad_cat_id, callsign, raw_hex, kind,"
+            " parsed_json) VALUES (?, ?, 'X', ?, ?, ?)",
+            (when, norad, raw_hex, kind, json.dumps(parsed)),
+        )
+    return conn
+
+
+def test_hades_frames_are_decoded_again_from_their_bytes() -> None:
+    from comms.telemetry.hades_fields import decode_payload
+
+    payload = bytes.fromhex("45d73517009b80701ff03f3f3f6d0800fcc5687a70414241910c0002220000147e")
+    decoded = decode_payload(payload)
+    assert decoded is not None
+    numeric = [f.name for f in decoded[1] if isinstance(f.value, int | float)]
+    assert numeric
+    conn = _raw_conn(
+        "hades",
+        68446,
+        [
+            ("2026-11-01T00:00:00+00:00", payload.hex(), {"text": "x", "type": 3}),
+            ("2026-11-01T00:01:00+00:00", payload.hex(), {"text": "x", "repaired": True}),
+        ],
+    )
+    series = load_series(conn, 68446)
+    assert numeric[0] in series
+    # the bit-corrected (repaired) frame is not trusted for a graph
+    assert len(series[numeric[0]].points) == 1
+
+
+def test_an_undecodable_raw_frame_adds_nothing() -> None:
+    conn = _raw_conn("gr", 57172, [("2026-11-01T00:00:00+00:00", "zz", {"text": "x"})])
+    assert load_series(conn, 57172) == {}
