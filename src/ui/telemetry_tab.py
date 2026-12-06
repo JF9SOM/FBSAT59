@@ -118,6 +118,7 @@ from comms.telemetry.gr_satellites_backend import (
 )
 from comms.telemetry.hades_fields import telemetry_frame as hades_telemetry_frame
 from comms.telemetry.hades_fields import type_tabs as hades_type_tabs
+from comms.telemetry.legacy_repairs import repair_origamisat2_rows
 from comms.telemetry.satnogs_uploader import (
     get_satnogs_uploader,
     get_station_callsign,
@@ -588,6 +589,8 @@ class TelemetryTab(QWidget):
         # Upload tracking (satnogs_uploaded_at, time_reliable), added later.
         ensure_columns(self._conn)
         reset_unconfirmed_marks(self._conn)
+        # Frames saved before the OrigamiSat-2 units/temperature conversion were corrected.
+        repair_origamisat2_rows(self._conn)
         # The whole received frame and the kind of frame, for "Load saved".
         columns = {str(r[1]) for r in self._conn.execute("PRAGMA table_info(telemetry_log)")}
         for column in ("frame_hex", "kind"):
