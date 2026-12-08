@@ -33,6 +33,10 @@ LORA_SATELLITES: dict[int, LoraParams] = {
     KOSAR_1_5: LoraParams(125000, 8),
 }
 
+# The packets carry no readable callsign, so it is a registered value; only the ones
+# found in public lists are filled in.
+_CALLSIGNS = {POLYTECH_UNIVERSE_3: "RS46S"}
+
 _HEADER = bytes.fromhex("00027ec03e")
 _LENGTH = 68
 _STATUS_ID = "STATUS"
@@ -46,6 +50,11 @@ def is_lora_transmitter(xpdr: dict[str, object]) -> bool:
         and norad_alias.original_norad(norad) in LORA_SATELLITES
         and str(xpdr.get("mode") or "").upper() == "LORA"
     )
+
+
+def callsign(norad: int) -> str:
+    """The satellite's registered callsign, or a dash if none is known."""
+    return _CALLSIGNS.get(norad_alias.original_norad(norad), "—")
 
 
 def _labels() -> list[tuple[str, str]]:
@@ -146,7 +155,7 @@ def telemetry_frame(payload: bytes, norad: int, satellite_name: str = "") -> Tel
             fields.append(TelemetryField(name, label, number, float(number), unit, is_integer=True))
     return TelemetryFrame(
         norad=norad,
-        callsign="LoRa",
+        callsign=callsign(norad),
         satellite_name=satellite_name,
         raw_hex=payload.hex(),
         fields=fields,

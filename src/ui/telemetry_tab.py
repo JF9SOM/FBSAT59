@@ -2605,7 +2605,7 @@ class TelemetryTab(QWidget):
     ) -> None:
         decoded = lora_fields.telemetry_frame(payload, norad, sat_name)
         self._append_row(
-            callsign="LoRa",
+            callsign=lora_fields.callsign(norad),
             sat_name=sat_name,
             data=format_frame_hex(payload),
             norad=norad,
@@ -2635,10 +2635,11 @@ class TelemetryTab(QWidget):
             """INSERT INTO telemetry_log
                (received_at, norad_cat_id, callsign, raw_hex, parsed_json, time_reliable,
                 frame_hex, kind)
-               VALUES (?, ?, 'LoRa', ?, ?, ?, ?, 'lora')""",
+               VALUES (?, ?, ?, ?, ?, ?, ?, 'lora')""",
             (
                 when.isoformat(),
                 norad,
+                lora_fields.callsign(norad),
                 text,
                 json.dumps(parsed),
                 int(self._fast_time_known),

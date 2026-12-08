@@ -2105,3 +2105,5 @@ MARINA の実録音を CW TLM で解読したとき、CW Decoder タブでは `D
   バイト列（と ASCII View）だけを表示する。同じ録音の約 62.5 kHz/SF8 相当のチャープ速度のバーストは未復号。
 - CSTP-1.1（57202）は未受信のため追加していない。
 - Pass Overview の LoRa モードは SF8 の 62.5 kHz と 125 kHz の両方を探す。
+- コールサイン欄: パケットから読める名前は無いので登録値（`lora_fields.callsign()`）。公開情報で
+  確認できた Universe-3 の RS46S のみで、他は「—」。

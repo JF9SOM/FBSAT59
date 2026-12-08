@@ -110,6 +110,8 @@ def test_universe3_status_beacon_fields() -> None:
 
 
 def test_other_satellite_and_other_packet_type_are_not_decoded() -> None:
+    assert lora_fields.callsign(57191) == "RS46S"
+    assert lora_fields.callsign(67264) == "—"
     assert lora_fields.telemetry_frame(_BEACON, 61747) is None
     assert lora_fields.telemetry_frame(_BEACON, 57186) is not None  # CSTP-1.2, same layout
     assert lora_fields.telemetry_frame(_BEACON, 67264) is None  # Kosar 1.5: layout unknown
