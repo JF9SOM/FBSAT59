@@ -7722,7 +7722,7 @@ msgid "LoRa (detected bursts)"
 msgstr ""
 
 #: src/ui/sdr_overview_dialog.py
-msgid "LoRa: boxes the transmissions found at the centre of the recording\n(SF8, 62.5 kHz: Polytech Universe satellites). Reads the whole file."
+msgid "LoRa: boxes the transmissions found at the centre of the recording\n(SF8, 62.5 or 125 kHz). Reads the whole file."
 msgstr ""
 
 #: src/ui/sdr_overview_dialog.py

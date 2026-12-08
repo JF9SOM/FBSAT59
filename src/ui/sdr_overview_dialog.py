@@ -341,7 +341,7 @@ class SdrOverviewDialog(QDialog):
         self._bg_check.setChecked(True)
         lora_tip = _(
             "LoRa: boxes the transmissions found at the centre of the recording\n"
-            "(SF8, 62.5 kHz: Polytech Universe satellites). Reads the whole file."
+            "(SF8, 62.5 or 125 kHz). Reads the whole file."
         )
         self._mode_combo.setItemData(
             self._mode_combo.findData(MODE_LORA), lora_tip, Qt.ItemDataRole.ToolTipRole

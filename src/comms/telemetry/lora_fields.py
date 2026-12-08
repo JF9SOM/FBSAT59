@@ -1,9 +1,11 @@
-"""LoRa satellites the Telemetry tab decodes, and the Polytech Universe-3 beacon layout.
+"""LoRa satellites the Telemetry tab decodes, and the Polytech status beacon layout.
 
 The layout is not published. It was read from a public TinyGS packet page, which shows the
 raw bytes next to the values TinyGS parsed (2026-12-07 packet), and applied to our own
 2026-12-08 recording. Packets of another type share the same header; they are told apart by
-the second time stamp and shown as bytes only.
+the second time stamp and shown as bytes only. CSTP-1.2 sends the same beacon (2026-12-08).
+Kosar 1.5 frames start with "TINYGS" and their layout is unknown: they are
+shown as bytes (and in the ASCII View).
 """
 
 from __future__ import annotations
@@ -17,12 +19,18 @@ from data import norad_alias
 from i18n import _
 
 POLYTECH_UNIVERSE_3 = 57191
+CSTP_1_2 = 57186
+KOSAR_1_5 = 67264
+# Satellites whose status beacon has the layout below (both verified on real receptions).
+STATUS_BEACON_NORADS = frozenset({POLYTECH_UNIVERSE_3, CSTP_1_2})
 
-# All use 62.5 kHz / SF8; only Universe-3 has been received and verified.
+# Universe-4 and -5 are listed from the database only; the others have been received.
 LORA_SATELLITES: dict[int, LoraParams] = {
     POLYTECH_UNIVERSE_3: LoraParams(62500, 8),
     61747: LoraParams(62500, 8),  # Polytech Universe-4
     61745: LoraParams(62500, 8),  # Polytech Universe-5
+    CSTP_1_2: LoraParams(62500, 8),
+    KOSAR_1_5: LoraParams(125000, 8),
 }
 
 _HEADER = bytes.fromhex("00027ec03e")
@@ -91,8 +99,9 @@ def _is_status_beacon(payload: bytes) -> bool:
 
 
 def telemetry_frame(payload: bytes, norad: int, satellite_name: str = "") -> TelemetryFrame | None:
-    """Decoded fields of a Universe-3 status beacon, or None for anything else."""
-    if norad_alias.original_norad(norad) != POLYTECH_UNIVERSE_3:
+    """Decoded fields of a status beacon, or None for anything else."""
+    bundled = norad_alias.original_norad(norad)
+    if bundled not in STATUS_BEACON_NORADS:
         return None
     if not _is_status_beacon(payload):
         return None

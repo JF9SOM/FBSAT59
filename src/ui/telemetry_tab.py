@@ -3590,7 +3590,7 @@ class TelemetryTab(QWidget):
         bundled = None if norad is None else norad_alias.original_norad(norad)
         if self._current_mode() == _MODE_LORA:
             id_defs: dict[str, Any] | None = (
-                lora_fields.type_tabs() if bundled == lora_fields.POLYTECH_UNIVERSE_3 else None
+                lora_fields.type_tabs() if bundled in lora_fields.STATUS_BEACON_NORADS else None
             )
         elif self._current_mode() == _MODE_HADES and bundled in HADES_FSK_NORADS:
             # one sub-tab per packet type (HADES-SA has its own status and BBS layouts)

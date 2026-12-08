@@ -9268,8 +9268,8 @@ msgid "LoRa (detected bursts)"
 msgstr "LoRa（検出したバースト）"
 
 #: src/ui/sdr_overview_dialog.py
-msgid "LoRa: boxes the transmissions found at the centre of the recording\n(SF8, 62.5 kHz: Polytech Universe satellites). Reads the whole file."
-msgstr "LoRa: 録音の中心周波数で見つかった送信を枠で表示します\n（SF8・62.5 kHz: Polytech Universe衛星）。ファイル全体を読みます。"
+msgid "LoRa: boxes the transmissions found at the centre of the recording\n(SF8, 62.5 or 125 kHz). Reads the whole file."
+msgstr "LoRa: 録音の中心周波数で見つかった送信を枠で表示します\n（SF8、62.5 または 125 kHz）。ファイル全体を読みます。"
 
 #: src/ui/sdr_overview_dialog.py
 #, python-format
