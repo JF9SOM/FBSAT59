@@ -63,6 +63,7 @@ from PySide6.QtWidgets import (
 
 from comms import mode_detection
 from comms.audio_device_manager import get_audio_device_manager
+from comms.telemetry import lora_fields
 from comms.telemetry.decoder import load_format
 from core import ui_hang_watchdog
 from core.ai_help import HelpEnvironment, collect_os_name
@@ -3519,6 +3520,13 @@ class MainWindow(QMainWindow):
             # SSTV / SSDV tab: the satellite's image transmitter (SSTV / SSDV / imaging).
             picked = mode_detection.pick_preferred_transponder_index(
                 transmitters, mode_detection.is_sstv_transmitter
+            )
+            if picked is not None:
+                best_idx = picked
+        elif mode == "lora":
+            # LoRa: the satellite's first LoRa transmitter.
+            picked = mode_detection.pick_preferred_transponder_index(
+                transmitters, lora_fields.is_lora_transmitter
             )
             if picked is not None:
                 best_idx = picked

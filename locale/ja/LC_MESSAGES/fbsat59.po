@@ -9181,3 +9181,84 @@ msgstr "無線信号"
 #: src/ui/telemetry_graph_page.py
 msgid "CPU / memory"
 msgstr "CPU・メモリ"
+
+msgid "Live LoRa reception is not supported yet: use Decode IQ Recording."
+msgstr "LoRa のライブ受信は未対応です。IQ録音デコードを使ってください。"
+
+msgid "—  (open a recording with Decode IQ Recording)"
+msgstr "—  （IQ録音デコードで録音を開いてください）"
+
+msgid "Packet number"
+msgstr "パケット番号"
+
+msgid "Reset count"
+msgstr "リセット回数"
+
+msgid "Uptime"
+msgstr "稼働時間"
+
+msgid "Satellite clock (UTC)"
+msgstr "衛星内時計 (UTC)"
+
+msgid "Bus voltage"
+msgstr "バス電圧"
+
+msgid "Bus current"
+msgstr "バス電流"
+
+msgid "Battery charge"
+msgstr "電池残量"
+
+msgid "Battery 1 voltage"
+msgstr "電池1 電圧"
+
+msgid "Battery 1 current"
+msgstr "電池1 電流"
+
+msgid "Battery 1 capacity"
+msgstr "電池1 容量"
+
+msgid "Battery 2 voltage"
+msgstr "電池2 電圧"
+
+msgid "Battery 2 current"
+msgstr "電池2 電流"
+
+msgid "Battery 2 capacity"
+msgstr "電池2 容量"
+
+msgid "Power board temperature"
+msgstr "電源基板温度"
+
+msgid "Battery temperature (min)"
+msgstr "電池温度（最低）"
+
+msgid "Battery temperature (max)"
+msgstr "電池温度（最高）"
+
+msgid "Solar panel 1 voltage"
+msgstr "太陽電池1 電圧"
+
+msgid "Solar panel 1 current"
+msgstr "太陽電池1 電流"
+
+msgid "Solar panel 2 voltage"
+msgstr "太陽電池2 電圧"
+
+msgid "Solar panel 2 current"
+msgstr "太陽電池2 電流"
+
+msgid "Solar panel 3 voltage"
+msgstr "太陽電池3 電圧"
+
+msgid "Solar panel 3 current"
+msgstr "太陽電池3 電流"
+
+msgid "RSSI heard by the satellite"
+msgstr "衛星が受信した信号の RSSI"
+
+msgid "Uptime at that reception"
+msgstr "その受信時の稼働時間"
+
+msgid "Status beacon"
+msgstr "状態ビーコン"

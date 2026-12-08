@@ -7635,3 +7635,84 @@ msgstr ""
 #, python-brace-format
 msgid "({shown}/{total} hex chars — rest omitted)"
 msgstr ""
+
+msgid "Live LoRa reception is not supported yet: use Decode IQ Recording."
+msgstr ""
+
+msgid "—  (open a recording with Decode IQ Recording)"
+msgstr ""
+
+msgid "Packet number"
+msgstr ""
+
+msgid "Reset count"
+msgstr ""
+
+msgid "Uptime"
+msgstr ""
+
+msgid "Satellite clock (UTC)"
+msgstr ""
+
+msgid "Bus voltage"
+msgstr ""
+
+msgid "Bus current"
+msgstr ""
+
+msgid "Battery charge"
+msgstr ""
+
+msgid "Battery 1 voltage"
+msgstr ""
+
+msgid "Battery 1 current"
+msgstr ""
+
+msgid "Battery 1 capacity"
+msgstr ""
+
+msgid "Battery 2 voltage"
+msgstr ""
+
+msgid "Battery 2 current"
+msgstr ""
+
+msgid "Battery 2 capacity"
+msgstr ""
+
+msgid "Power board temperature"
+msgstr ""
+
+msgid "Battery temperature (min)"
+msgstr ""
+
+msgid "Battery temperature (max)"
+msgstr ""
+
+msgid "Solar panel 1 voltage"
+msgstr ""
+
+msgid "Solar panel 1 current"
+msgstr ""
+
+msgid "Solar panel 2 voltage"
+msgstr ""
+
+msgid "Solar panel 2 current"
+msgstr ""
+
+msgid "Solar panel 3 voltage"
+msgstr ""
+
+msgid "Solar panel 3 current"
+msgstr ""
+
+msgid "RSSI heard by the satellite"
+msgstr ""
+
+msgid "Uptime at that reception"
+msgstr ""
+
+msgid "Status beacon"
+msgstr ""

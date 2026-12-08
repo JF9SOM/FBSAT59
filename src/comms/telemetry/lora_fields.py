@@ -1,0 +1,146 @@
+"""LoRa satellites the Telemetry tab decodes, and the Polytech Universe-3 beacon layout.
+
+The layout is not published. It was read from a public TinyGS packet page, which shows the
+raw bytes next to the values TinyGS parsed (2026-12-07 packet), and applied to our own
+2026-12-08 recording. Packets of another type share the same header; they are told apart by
+the second time stamp and shown as bytes only.
+"""
+
+from __future__ import annotations
+
+import datetime
+import struct
+
+from comms.telemetry.decoder import TelemetryField, TelemetryFrame
+from comms.telemetry.lora_phy import LoraParams
+from data import norad_alias
+from i18n import _
+
+POLYTECH_UNIVERSE_3 = 57191
+
+# All use 62.5 kHz / SF8; only Universe-3 has been received and verified.
+LORA_SATELLITES: dict[int, LoraParams] = {
+    POLYTECH_UNIVERSE_3: LoraParams(62500, 8),
+    61747: LoraParams(62500, 8),  # Polytech Universe-4
+    61745: LoraParams(62500, 8),  # Polytech Universe-5
+}
+
+_HEADER = bytes.fromhex("00027ec03e")
+_LENGTH = 68
+_STATUS_ID = "STATUS"
+
+
+def is_lora_transmitter(xpdr: dict[str, object]) -> bool:
+    """A LoRa transmitter of a satellite this mode lists."""
+    norad = xpdr.get("norad_cat_id")
+    return (
+        isinstance(norad, int)
+        and norad_alias.original_norad(norad) in LORA_SATELLITES
+        and str(xpdr.get("mode") or "").upper() == "LORA"
+    )
+
+
+def _labels() -> list[tuple[str, str]]:
+    """(name, label) of every field of the status beacon, in display order."""
+    return [
+        ("packet_no", _("Packet number")),
+        ("resets", _("Reset count")),
+        ("uptime", _("Uptime")),
+        ("sat_time", _("Satellite clock (UTC)")),
+        ("v_bus", _("Bus voltage")),
+        ("i_bus", _("Bus current")),
+        ("bat_charge", _("Battery charge")),
+        ("bat1_v", _("Battery 1 voltage")),
+        ("bat1_i", _("Battery 1 current")),
+        ("bat1_cap", _("Battery 1 capacity")),
+        ("bat2_v", _("Battery 2 voltage")),
+        ("bat2_i", _("Battery 2 current")),
+        ("bat2_cap", _("Battery 2 capacity")),
+        ("psu_temp", _("Power board temperature")),
+        ("bat_temp_min", _("Battery temperature (min)")),
+        ("bat_temp_max", _("Battery temperature (max)")),
+        ("solar1_v", _("Solar panel 1 voltage")),
+        ("solar1_i", _("Solar panel 1 current")),
+        ("solar2_v", _("Solar panel 2 voltage")),
+        ("solar2_i", _("Solar panel 2 current")),
+        ("solar3_v", _("Solar panel 3 voltage")),
+        ("solar3_i", _("Solar panel 3 current")),
+        ("sat_rssi", _("RSSI heard by the satellite")),
+        ("sat_rx_uptime", _("Uptime at that reception")),
+    ]
+
+
+def type_tabs() -> dict[str, dict[str, object]]:
+    """The "Decoded Fields" sub-tab skeleton."""
+    return {
+        _STATUS_ID: {
+            "label": _("Status beacon"),
+            "fields": [{"name": name, "label": label} for name, label in _labels()],
+        }
+    }
+
+
+def _is_status_beacon(payload: bytes) -> bool:
+    if len(payload) != _LENGTH or not payload.startswith(_HEADER):
+        return False
+    # The status beacon carries two satellite times a few seconds apart; the other packet
+    # type has a counter in the second place.
+    first = int.from_bytes(payload[6:10], "little")
+    second = int.from_bytes(payload[24:28], "little")
+    return abs(second - first) < 86400
+
+
+def telemetry_frame(payload: bytes, norad: int, satellite_name: str = "") -> TelemetryFrame | None:
+    """Decoded fields of a Universe-3 status beacon, or None for anything else."""
+    if norad_alias.original_norad(norad) != POLYTECH_UNIVERSE_3:
+        return None
+    if not _is_status_beacon(payload):
+        return None
+
+    def read(fmt: str, offset: int) -> int:
+        return int(struct.unpack_from("<" + fmt, payload, offset)[0])
+
+    clock = datetime.datetime.fromtimestamp(read("I", 24), datetime.UTC)
+    values: dict[str, str | tuple[float, str]] = {
+        "packet_no": (read("H", 10), ""),
+        "resets": (read("B", 12), ""),
+        "uptime": (read("I", 20), "s"),
+        "sat_time": clock.strftime("%Y-%m-%d %H:%M:%S"),
+        "v_bus": (read("B", 31) * 50, "mV"),
+        "i_bus": (read("H", 32), "mA"),
+        "bat_charge": (read("B", 34), "%"),
+        "bat1_v": (read("B", 50) * 50, "mV"),
+        "bat1_i": (read("h", 51), "mA"),
+        "bat1_cap": (read("H", 53), "mAh"),
+        "bat2_v": (read("B", 56) * 50, "mV"),
+        "bat2_i": (read("h", 57), "mA"),
+        "bat2_cap": (read("H", 59), "mAh"),
+        "psu_temp": (read("b", 30), "°C"),
+        "bat_temp_min": (read("b", 35), "°C"),
+        "bat_temp_max": (read("b", 36), "°C"),
+        "solar1_v": f"{read('B', 61) / 10:.1f} V",
+        "solar1_i": (read("B", 62) * 5, "mA"),
+        "solar2_v": f"{read('B', 63) / 10:.1f} V",
+        "solar2_i": (read("B", 64) * 5, "mA"),
+        "solar3_v": f"{read('B', 65) / 10:.1f} V",
+        "solar3_i": (read("B", 66) * 5, "mA"),
+        "sat_rssi": (read("h", 17), "dBm"),
+        "sat_rx_uptime": (int.from_bytes(payload[14:17], "little"), "s"),
+    }
+    fields = []
+    for name, label in _labels():
+        value = values[name]
+        if isinstance(value, str):
+            fields.append(TelemetryField(name, label, 0, 0.0, value, is_string=True))
+        else:
+            number, unit = value
+            fields.append(TelemetryField(name, label, number, float(number), unit, is_integer=True))
+    return TelemetryFrame(
+        norad=norad,
+        callsign="LoRa",
+        satellite_name=satellite_name,
+        raw_hex=payload.hex(),
+        fields=fields,
+        telemetry_id=_STATUS_ID,
+        telemetry_label=_("Status beacon"),
+    )

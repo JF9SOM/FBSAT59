@@ -74,6 +74,10 @@ Open from the **Communications** menu; each opens as a closable tab.
 
 Open Communications > SSTV / SSDV, choose SSDV (AX.25) and pick ARICA-2. The first time, FBSAT59 offers to download the team's reconstruction program (also under Help > ARICA-2 Image Program…). Received packets are stored and the picture is rebuilt automatically; IQ recordings can be loaded with "📂 Decode IQ Recording…". No picture appears without the packets holding the start of the image. Press "New image…" when the satellite switches pictures. Requesting pictures (uplink) is not supported.
 
+### LoRa telemetry
+
+The **LoRa** mode of Communications > Telemetry decodes LoRa packets from IQ recordings (files only for now: use "📂 Decode IQ Recording…"). It lists Polytech Universe-3, -4 and -5 (62.5 kHz, SF8); only Universe-3 has been verified on a real reception. Only packets with a valid CRC are shown, named fields are shown for the Universe-3 status beacon only, and nothing is sent to SatNOGS.
+
 ## 6. Autotrack/Record
 
 The **Autotrack/Record** menu opens a dialog to build lists of satellites and

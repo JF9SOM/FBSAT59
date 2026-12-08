@@ -69,6 +69,7 @@ from PySide6.QtWidgets import (
 from comms.aprs.engine import get_aprs_engine
 from comms.aprs.parser import decode_ax25
 from comms.signal_clock import replay_time, signal_time
+from comms.telemetry import lora_fields
 from comms.telemetry.ascii_view import (
     addressed_ascii,
     ax25_split,
@@ -147,6 +148,8 @@ _MODE_CW = "CW TLM"
 # I/Q by comms.telemetry.hades_fsk. Verified frames are uploaded to the SatNOGS DB like the
 # other modes' (the descrambled payload without its CRC, the form SatNOGS Network shows).
 _MODE_HADES = "HADES FSK"
+# LoRa packets of a recording file (no live reception yet).
+_MODE_LORA = "LoRa"
 # How long a Start waits for the SDR to finish connecting before it is dropped.
 _PENDING_START_TIMEOUT_S = 30.0
 # app_settings key for the "Speed:" choice of Decode IQ Recording in HADES FSK mode.
@@ -510,6 +513,7 @@ class TelemetryTab(QWidget):
         self._hades_demod: Any | None = None
         self._hades_demod_pipeline: Any | None = None
         self._hades_norad: int | None = None
+        self._lora_norad: int | None = None
         # "Import CSV…": frames from SatNOGS DB are being added (their times come from the
         # file, they are never sent back, and the log is checked for copies).
         self._importing = False
@@ -555,6 +559,7 @@ class TelemetryTab(QWidget):
         self._populate_afsk_combo()
         self._populate_cw_combo()
         self._populate_hades_combo()
+        self._populate_lora_combo()
         if detect_gr_satellites():
             self._gr_sat_list = list_gr_satellites_with_names()
             self._populate_gr_combo()
@@ -616,6 +621,7 @@ class TelemetryTab(QWidget):
         self._combo_mode.addItem(_MODE_GR)
         self._combo_mode.addItem(_MODE_CW)
         self._combo_mode.addItem(_MODE_HADES)
+        self._combo_mode.addItem(_MODE_LORA)
         self._combo_mode.currentIndexChanged.connect(self._on_mode_changed)
         row1.addWidget(self._combo_mode)
         self._combo_afsk_sat = QComboBox()
@@ -660,6 +666,19 @@ class TelemetryTab(QWidget):
         self._btn_hades_sat_search.setVisible(False)
         self._btn_hades_sat_search.clicked.connect(self._on_hades_sat_search_clicked)
         row1.addWidget(self._btn_hades_sat_search)
+        self._combo_lora_sat = QComboBox()
+        self._combo_lora_sat.setMinimumWidth(280)
+        self._combo_lora_sat.setVisible(False)
+        self._combo_lora_sat.currentIndexChanged.connect(self._on_lora_sat_changed)
+        row1.addWidget(self._combo_lora_sat)
+        self._btn_lora_sat_search = QPushButton("🔍")
+        self._btn_lora_sat_search.setToolTip(_("Search satellites…"))
+        self._btn_lora_sat_search.setFixedWidth(28)
+        self._btn_lora_sat_search.setVisible(False)
+        self._btn_lora_sat_search.clicked.connect(
+            lambda: self._open_sat_search(self._combo_lora_sat)
+        )
+        row1.addWidget(self._btn_lora_sat_search)
 
         row1.addSpacing(12)
         self._baud_combo = QComboBox()
@@ -1038,7 +1057,8 @@ class TelemetryTab(QWidget):
         HADES FSK / gr-satellites mode with Speed "Fast": ask for a file and decode all of it at
         once instead.
         """
-        if (
+        # LoRa has no live decoder yet: a recording is always decoded from the file.
+        if self._current_mode() == _MODE_LORA or (
             self._combo_decode_speed.isVisibleTo(self)
             and self._combo_decode_speed.currentData() == "fast"
         ):
@@ -1171,6 +1191,7 @@ class TelemetryTab(QWidget):
             ("gr", self._combo_gr_sat),
             ("cw_tlm", self._combo_cw_sat),
             ("hades", self._combo_hades_sat),
+            ("lora", self._combo_lora_sat),
         ]
 
     def _save_last_satellite(self, kind: str, norad: int) -> None:
@@ -1243,6 +1264,8 @@ class TelemetryTab(QWidget):
             if mode == _MODE_CW
             else "hades"
             if mode == _MODE_HADES
+            else "lora"
+            if mode == _MODE_LORA
             else "afsk"
         )
         for kind, combo in self._sat_combos():
@@ -1368,6 +1391,28 @@ class TelemetryTab(QWidget):
         for norad, name in sorted(entries.items(), key=lambda kv: kv[1].upper()):
             self._combo_hades_sat.addItem(f"{name}  ({norad})", userData=norad)
         self._combo_hades_sat.blockSignals(False)
+
+    def _populate_lora_combo(self) -> None:
+        """Fill the LoRa satellite combo: the listed satellites this DB has a transmitter for."""
+        self._combo_lora_sat.blockSignals(True)
+        self._combo_lora_sat.clear()
+        entries: dict[int, str] = {}
+        if hasattr(self._conn, "execute"):
+            with contextlib.suppress(Exception):
+                from comms.mode_detection import get_norads_matching
+
+                for norad in get_norads_matching(self._conn, lora_fields.is_lora_transmitter):
+                    entries[norad] = self._satellite_name(norad) or str(norad)
+        for norad, name in sorted(entries.items(), key=lambda kv: kv[1].upper()):
+            self._combo_lora_sat.addItem(f"{name}  ({norad})", userData=norad)
+        self._combo_lora_sat.blockSignals(False)
+
+    def _on_lora_sat_changed(self, _index: int) -> None:
+        norad = self._combo_lora_sat.currentData()
+        self._update_satnogs_link_enabled()
+        if norad is not None:
+            self._save_last_satellite("lora", int(norad))
+            self.satellite_selected.emit(int(norad), "lora")
 
     def _hidden_norads(self) -> set[int]:
         """NORAD ids satellites.is_hidden marks as no longer tracked.
@@ -1514,7 +1559,10 @@ class TelemetryTab(QWidget):
         is_gr = mode == _MODE_GR
         is_cw = mode == _MODE_CW
         is_hades = mode == _MODE_HADES
-        is_afsk = not is_gr and not is_cw and not is_hades
+        is_lora = mode == _MODE_LORA
+        is_afsk = not is_gr and not is_cw and not is_hades and not is_lora
+        self._combo_lora_sat.setVisible(is_lora)
+        self._btn_lora_sat_search.setVisible(is_lora)
         self._combo_afsk_sat.setVisible(is_afsk)
         self._btn_afsk_sat_search.setVisible(is_afsk)
         self._combo_gr_sat.setVisible(is_gr)
@@ -1529,8 +1577,9 @@ class TelemetryTab(QWidget):
         # neither (its text is in the CW Decoder tab) and HADES FSK has a fixed baud and
         # no backend process.
         for widget in (self._lbl_baud, self._baud_combo, self._btn_backend_log):
-            widget.setVisible(not is_cw and not is_hades)
-        self._btn_satnogs_send.setVisible(True)
+            widget.setVisible(not is_cw and not is_hades and not is_lora)
+        self._btn_satnogs_send.setVisible(not is_lora)  # LoRa frames are not uploaded
+        self._btn_satnogs_toggle.setVisible(not is_lora)
         # Both sub-tabs exist in every mode. In gr-satellites mode "Decoded Fields" shows this
         # project's own format file for the satellite when it has one, plus gr-satellites'
         # own full text of the selected frame.
@@ -1542,6 +1591,8 @@ class TelemetryTab(QWidget):
             self._on_cw_sat_changed(self._combo_cw_sat.currentIndex())
         if is_hades and self._combo_hades_sat.count():
             self._on_hades_sat_changed(self._combo_hades_sat.currentIndex())
+        if is_lora and self._combo_lora_sat.count():
+            self._on_lora_sat_changed(self._combo_lora_sat.currentIndex())
         if self._persist_mode:
             self._save_mode(mode)
         # SatNOGS DB upload now covers both paths (Phase 2 added the
@@ -1728,7 +1779,7 @@ class TelemetryTab(QWidget):
         _on_gr_sat_changed()), so the DB transponder is ignored there.
         """
         if (
-            self._current_mode() not in (_MODE_GR, _MODE_HADES)
+            self._current_mode() not in (_MODE_GR, _MODE_HADES, _MODE_LORA)
             and isinstance(xpdr, dict)
             and self._set_baud_combo(detect_baud_from_transmitter(xpdr))
         ):
@@ -1758,6 +1809,11 @@ class TelemetryTab(QWidget):
         self._warned_time_unconfirmed = False
         self._warned_upload_failure = False
         mode = self._current_mode()
+        if mode == _MODE_LORA:
+            self._set_error(
+                "⚠ " + _("Live LoRa reception is not supported yet: use Decode IQ Recording.")
+            )
+            return
         if mode == _MODE_CW:
             if not self._start_cw_tlm():
                 return
@@ -2452,6 +2508,8 @@ class TelemetryTab(QWidget):
             return self._start_gr_fast_decode(path)
         if self._current_mode() == _MODE_AFSK:
             return self._start_ax25_fast_decode(path)
+        if self._current_mode() == _MODE_LORA:
+            return self._start_lora_decode(path)
         if self._fast_job is not None or self._hades_demod is not None:
             self._set_error("⚠ " + _("Stop the running decoder first."))
             return False
@@ -2482,6 +2540,113 @@ class TelemetryTab(QWidget):
         self._lbl_status.setStyleSheet("color: #27ae60;")
         job.start()
         return True
+
+    # -- LoRa (recording files only) -------------------------------------------------------- #
+
+    def _start_lora_decode(self, path: Path) -> bool:
+        """Decode the LoRa packets of *path*; False (reason on screen) if it cannot."""
+        if self._fast_job is not None:
+            self._set_error("⚠ " + _("Stop the running decoder first."))
+            return False
+        norad = self._combo_lora_sat.currentData()
+        if not isinstance(norad, int):
+            self._set_error("⚠ " + _("Select a satellite first."))
+            return False
+        from comms.telemetry.lora_file import LoraFileDecoder
+        from sdr.file_device import parse_start_time_from_filename
+
+        start = parse_start_time_from_filename(path.name)
+        self._fast_time_known = start is not None
+        self._fast_start = start or datetime.datetime.now(datetime.UTC)
+        self._lora_norad = norad
+        if self._decode_tabs_norad != norad:
+            self._rebuild_decode_tabs(norad)
+        params = lora_fields.LORA_SATELLITES[norad_alias.original_norad(norad)]
+        job = LoraFileDecoder(path, params, parent=self)
+        job.frame_found.connect(self._on_lora_frame)
+        job.progress.connect(self._on_fast_progress)
+        job.decoded.connect(self._on_lora_done)
+        job.failed.connect(self._on_fast_failed)
+        self._fast_job = job
+        self._btn_start.setEnabled(False)
+        self._btn_stop.setEnabled(True)
+        self._btn_decode_iq.setEnabled(False)
+        self._lbl_status.setText(_("Fast decode: starting…"))
+        self._lbl_status.setStyleSheet("color: #27ae60;")
+        job.start()
+        return True
+
+    def _on_lora_done(self, duration_s: float, elapsed_s: float, frames: int) -> None:
+        self._finish_fast_decode()
+        self._lbl_status.setText(
+            _("Decoded {dur} s of recording in {el} s — {n} frame(s)").format(
+                dur=round(duration_s), el=round(elapsed_s, 1), n=frames
+            )
+        )
+        self._lbl_status.setStyleSheet("color: #27ae60;")
+
+    def _on_lora_frame(self, payload: bytes, seconds: float) -> None:
+        """A packet with a valid CRC: show it and log it (kind "lora"); never uploaded."""
+        norad = self._lora_norad
+        if norad is None or self._fast_job is None:
+            return
+        when = self._fast_start + datetime.timedelta(seconds=float(seconds))
+        sat_name = self._satellite_name(norad) or "—"
+        log_id = self._persist_lora_row(bytes(payload), norad, when)
+        self._append_lora_row(bytes(payload), norad, sat_name, when, log_id)
+
+    def _append_lora_row(
+        self,
+        payload: bytes,
+        norad: int,
+        sat_name: str,
+        when: datetime.datetime,
+        log_id: int | None,
+    ) -> None:
+        decoded = lora_fields.telemetry_frame(payload, norad, sat_name)
+        self._append_row(
+            callsign="LoRa",
+            sat_name=sat_name,
+            data=format_frame_hex(payload),
+            norad=norad,
+            ts=when,
+            decoded=decoded,
+        )
+        if log_id is not None:
+            self._mark_row_logged(self._table.rowCount() - 1, log_id)
+        if decoded is not None:
+            self._update_decode_tab(decoded)
+
+    def _persist_lora_row(self, payload: bytes, norad: int, when: datetime.datetime) -> int | None:
+        if not hasattr(self._conn, "execute"):
+            return None
+        text = payload.hex()
+        # The satellite repeats a packet 2 s later: only the very same reception is a duplicate.
+        known = self._find_logged_duplicate("frame_hex", text, norad, when, "lora", window_s=1.0)
+        if known is not None:
+            return known[0]
+        decoded = lora_fields.telemetry_frame(payload, norad)
+        parsed = {
+            f.name: {"value": f.scaled_value, "unit": f.unit}
+            for f in (decoded.fields if decoded else [])
+            if not f.is_string
+        }
+        cursor = self._conn.execute(
+            """INSERT INTO telemetry_log
+               (received_at, norad_cat_id, callsign, raw_hex, parsed_json, time_reliable,
+                frame_hex, kind)
+               VALUES (?, ?, 'LoRa', ?, ?, ?, ?, 'lora')""",
+            (
+                when.isoformat(),
+                norad,
+                text,
+                json.dumps(parsed),
+                int(self._fast_time_known),
+                text,
+            ),
+        )
+        self._conn.commit()
+        return int(cursor.lastrowid) if cursor.lastrowid is not None else None
 
     def _start_gr_fast_decode(self, path: Path) -> bool:
         """Decode *path* with gr_satellites at once; False (reason on screen) if it cannot."""
@@ -3423,11 +3588,13 @@ class TelemetryTab(QWidget):
         from comms.mode_detection import HADES_FSK_NORADS
 
         bundled = None if norad is None else norad_alias.original_norad(norad)
-        if self._current_mode() == _MODE_HADES and bundled in HADES_FSK_NORADS:
-            # one sub-tab per packet type (HADES-SA has its own status and BBS layouts)
-            id_defs: dict[str, Any] | None = hades_type_tabs(
-                3 if bundled == 68446 else 5 if bundled == 98206 else None
+        if self._current_mode() == _MODE_LORA:
+            id_defs: dict[str, Any] | None = (
+                lora_fields.type_tabs() if bundled == lora_fields.POLYTECH_UNIVERSE_3 else None
             )
+        elif self._current_mode() == _MODE_HADES and bundled in HADES_FSK_NORADS:
+            # one sub-tab per packet type (HADES-SA has its own status and BBS layouts)
+            id_defs = hades_type_tabs(3 if bundled == 68446 else 5 if bundled == 98206 else None)
         else:
             id_defs = get_telemetry_id_defs(norad)
         is_gr = self._current_mode() == _MODE_GR
@@ -3808,7 +3975,9 @@ class TelemetryTab(QWidget):
         else:
             # gr-satellites is SDR-only (no Rig + Sound Card path, unlike
             # Direwolf mode above), so its idle hint must not mention Rig.
-            if self._current_mode() in (_MODE_GR, _MODE_HADES):
+            if self._current_mode() == _MODE_LORA:
+                self._lbl_status.setText(_("—  (open a recording with Decode IQ Recording)"))
+            elif self._current_mode() in (_MODE_GR, _MODE_HADES):
                 self._lbl_status.setText(_("—  (connect SDR, then click ▶ Start)"))
             elif self._current_mode() == _MODE_CW:
                 self._lbl_status.setText(
@@ -3868,7 +4037,11 @@ class TelemetryTab(QWidget):
             return
         mode = self._current_mode()
         n = self._load_saved_frames(
-            norad, cw=mode == _MODE_CW, gr=mode == _MODE_GR, hades=mode == _MODE_HADES
+            norad,
+            cw=mode == _MODE_CW,
+            gr=mode == _MODE_GR,
+            hades=mode == _MODE_HADES,
+            lora=mode == _MODE_LORA,
         )
         self._lbl_status.setText(_("Loaded {n} saved frame(s)").format(n=n))
         self._lbl_status.setStyleSheet("color: #27ae60;" if n else "color: #aaa;")
@@ -3899,7 +4072,12 @@ class TelemetryTab(QWidget):
         return "ax25"
 
     def _load_saved_frames(
-        self, norad: int, cw: bool = False, gr: bool = False, hades: bool = False
+        self,
+        norad: int,
+        cw: bool = False,
+        gr: bool = False,
+        hades: bool = False,
+        lora: bool = False,
     ) -> int:
         """Append the logged frames of *norad* to the table; returns how many.
 
@@ -3951,6 +4129,8 @@ class TelemetryTab(QWidget):
             kind = self._saved_kind(norad, kind, callsign, parsed_json)
             if (kind == "cw") != cw or (kind == "gr") != gr or (kind == "hades") != hades:
                 continue
+            if (kind == "lora") != lora:
+                continue
             if row_norad is None and (not callsign or self._callsign_to_norad(callsign) != norad):
                 continue
             try:
@@ -3961,6 +4141,10 @@ class TelemetryTab(QWidget):
                 continue
             if when.tzinfo is None:
                 when = when.replace(tzinfo=datetime.UTC)
+            if kind == "lora":
+                self._append_lora_row(whole, norad, name or "—", when, log_id)
+                loaded += 1
+                continue
             if kind == "hades":
                 self._load_saved_hades(norad, parsed_json, when, log_id, whole, uploaded, reliable)
                 loaded += 1
@@ -4106,6 +4290,7 @@ class TelemetryTab(QWidget):
         _MODE_GR: ("gr",),
         _MODE_CW: ("cw",),
         _MODE_HADES: ("hades",),
+        _MODE_LORA: ("lora",),
     }
 
     def _on_export_frames(self) -> None:
@@ -4385,6 +4570,8 @@ class TelemetryTab(QWidget):
             if mode == _MODE_CW
             else self._combo_hades_sat
             if mode == _MODE_HADES
+            else self._combo_lora_sat
+            if mode == _MODE_LORA
             else self._combo_afsk_sat
         )
         data = combo.currentData()

@@ -220,7 +220,7 @@ def load_series(
                 continue
             unit = entry.get("unit")
             entries.append((name, float(value), unit if isinstance(unit, str) else ""))
-        if not entries and kind in ("gr", "hades") and not data.get("repaired"):
+        if not entries and kind in ("gr", "hades", "lora") and not data.get("repaired"):
             entries = _decode_saved_frame(norad, str(kind), raw_hex, frame_hex)
         for name, scaled, unit in entries:
             item = series.get(name)
@@ -250,6 +250,15 @@ def _decode_saved_frame(
     if not data:
         return []
     try:
+        if kind == "lora":
+            from comms.telemetry.lora_fields import telemetry_frame
+
+            beacon = telemetry_frame(data, norad)
+            return [
+                (f.name, float(f.scaled_value), f.unit)
+                for f in (beacon.fields if beacon else [])
+                if not f.is_string
+            ]
         if kind == "hades":
             from comms.telemetry.hades_fields import decode_payload
 
