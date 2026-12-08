@@ -114,3 +114,23 @@ def test_other_satellite_and_other_packet_type_are_not_decoded() -> None:
     other = bytearray(_BEACON)
     other[24:28] = (169439).to_bytes(4, "little")  # a counter where the beacon has a time
     assert lora_fields.telemetry_frame(bytes(other), 57191) is None
+
+
+def test_burst_is_located_with_its_length() -> None:
+    rate = 250_000
+    signal = _packet(_BEACON)
+    rng = np.random.default_rng(3)
+    x = (rng.standard_normal(2 * rate) + 1j * rng.standard_normal(2 * rate)) * np.sqrt(0.5)
+    start = 100_000
+    x[start : start + len(signal)] += 0.8 * signal
+    params = lora_phy.LoraParams(62500, 8)
+
+    bursts = [
+        burst
+        for found, _used in lora_phy.detect_stream([x.astype(np.complex64)], rate, params)
+        for burst in found
+    ]
+
+    assert len(bursts) == 1
+    assert abs(bursts[0].seconds - start / rate) < 0.03
+    assert abs(bursts[0].duration_s - len(signal) / rate) < 0.06

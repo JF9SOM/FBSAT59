@@ -291,18 +291,94 @@ def _demodulate(
     return None
 
 
-def decode_stream(
+class LoraBurst(NamedTuple):
+    """A detected transmission (preamble found), whether or not it can be decoded."""
+
+    seconds: float  # start of the preamble from the start of the input
+    duration_s: float
+    bandwidth: int
+    sf: int
+
+
+# Peak / mean of one dechirped symbol that still counts as "the packet goes on", and how
+# many windows in a row may miss it (the start-of-frame down-chirps always do).
+_EXTENT_THRESHOLD = 9.0
+_EXTENT_GAP = 6
+# Even an empty packet is about 20 symbols: anything shorter is a false preamble.
+_MIN_SYMBOLS = 16
+
+
+def _burst_symbols(chips: np.ndarray, start: int, n: int) -> int:
+    """Length, in symbols, of the transmission whose preamble starts at *start*."""
+    reference = np.conj(_chirp(n))
+    last = _PREAMBLE_WINDOWS
+    for k in range(_PREAMBLE_WINDOWS, _MAX_SYMBOLS):
+        ratio = 0.0
+        for a in (start + k * n, start + k * n + n // 2):
+            window = chips[a : a + n]
+            if len(window) < n:
+                continue
+            power = np.abs(np.fft.fft(window * reference)) ** 2
+            ratio = max(ratio, float(power.max() / (power.mean() + 1e-20)))
+        if ratio > _EXTENT_THRESHOLD:
+            last = k + 1
+        elif k - last >= _EXTENT_GAP:
+            break
+    return last
+
+
+def detect_stream(
     blocks: Iterable[np.ndarray], sample_rate: float, params: LoraParams
-) -> Iterator[tuple[list[LoraFrame], int]]:
-    """Decode complex baseband *blocks*; yield (new frames, input samples consumed) in steps."""
+) -> Iterator[tuple[list[LoraBurst], int]]:
+    """Like :func:`decode_stream`, but only locate the transmissions (much cheaper)."""
+    n = 1 << params.sf
+    symbol_s = n / params.bandwidth
+    end_s = 0.0  # end of the last reported burst
+    for x, origin, consumed in _chunks(blocks, sample_rate):
+        chips = _channel(x, sample_rate, params.bandwidth, 0.5 * params.bandwidth)
+        found = []
+        for preamble in _find_preambles(chips, params.sf):
+            seconds = origin / sample_rate + preamble / params.bandwidth
+            if seconds < end_s:
+                continue
+            symbols = _burst_symbols(chips, preamble, n)
+            if symbols < _MIN_SYMBOLS:
+                continue
+            duration = symbols * symbol_s
+            end_s = seconds + duration
+            found.append(LoraBurst(seconds, duration, params.bandwidth, params.sf))
+        yield found, consumed
+
+
+def _chunks(
+    blocks: Iterable[np.ndarray], sample_rate: float
+) -> Iterator[tuple[np.ndarray, int, int]]:
+    """Cut *blocks* into overlapping chunks: (samples, index of the first one, consumed)."""
     chunk = int(_CHUNK_S * sample_rate)
     step = chunk - int(_OVERLAP_S * sample_rate)
     buffer: list[np.ndarray] = []
     held = 0
     origin = 0  # input index of the first held sample
+    for block in blocks:
+        buffer.append(block)
+        held += len(block)
+        while held >= chunk:
+            x = np.concatenate(buffer)
+            yield x[:chunk], origin, origin + step
+            buffer = [x[step:]]
+            held = len(buffer[0])
+            origin += step
+    if held:
+        yield np.concatenate(buffer), origin, origin + held
+
+
+def decode_stream(
+    blocks: Iterable[np.ndarray], sample_rate: float, params: LoraParams
+) -> Iterator[tuple[list[LoraFrame], int]]:
+    """Decode complex baseband *blocks*; yield (new frames, input samples consumed) in steps."""
     reported: list[LoraFrame] = []
 
-    def process(x: np.ndarray) -> list[LoraFrame]:
+    def process(x: np.ndarray, origin: int) -> list[LoraFrame]:
         rate = params.bandwidth * _OVERSAMPLE
         filtered = _channel(x, sample_rate, rate, 0.55 * params.bandwidth)
         fresh = []
@@ -319,14 +395,5 @@ def decode_stream(
             fresh.append(frame)
         return fresh
 
-    for block in blocks:
-        buffer.append(block)
-        held += len(block)
-        while held >= chunk:
-            x = np.concatenate(buffer)
-            yield process(x[:chunk]), origin + step
-            buffer = [x[step:]]
-            held = len(buffer[0])
-            origin += step
-    if held:
-        yield process(np.concatenate(buffer)), origin + held
+    for x, origin, consumed in _chunks(blocks, sample_rate):
+        yield process(x, origin), consumed

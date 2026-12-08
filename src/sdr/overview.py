@@ -16,10 +16,14 @@ from __future__ import annotations
 
 import struct
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import numpy as np
+
+from comms.telemetry.iq_wav import iter_iq_blocks, read_wav_info
+from comms.telemetry.lora_fields import LORA_SATELLITES
+from comms.telemetry.lora_phy import LoraBurst, detect_stream
 
 # FFT length per row and the number of display columns after pooling.
 FFT_SIZE = 2048
@@ -40,7 +44,10 @@ _BATCH_ROWS = 64
 MODE_STANDARD = "standard"
 MODE_WIDE = "wide"
 MODE_NARROW = "narrow"
-MODES = (MODE_STANDARD, MODE_WIDE, MODE_NARROW)
+#   LORA   the WIDE image plus the LoRa transmissions found by dechirping. A LoRa packet
+#          well below the noise hardly shows in any spectrogram, so it is boxed instead.
+MODE_LORA = "lora"
+MODES = (MODE_STANDARD, MODE_WIDE, MODE_NARROW, MODE_LORA)
 
 # WIDE: smoothing width in display bins (~8 kHz at 250 kHz / 1024 bins).
 _WIDE_SMOOTH_BINS = 33
@@ -76,6 +83,7 @@ class OverviewData:
     row_s: float
     duration_s: float
     mode: str = MODE_STANDARD
+    bursts: tuple[LoraBurst, ...] = ()  # LORA mode only, around the recording's centre
 
 
 def _open_iq(path: Path) -> tuple[np.memmap, float]:
@@ -171,6 +179,32 @@ def _compute_averaged(
     return OverviewData(rows.astype(np.float32), rate, hop / rate, duration, mode)
 
 
+def _detect_lora(
+    path: Path,
+    progress: Callable[[float], None] | None,
+    cancelled: Callable[[], bool] | None,
+) -> tuple[LoraBurst, ...] | None:
+    """LoRa transmissions at the centre of the recording, for every known setting."""
+    info = read_wav_info(path)
+    # As in _open_iq: trust the file size, the header is stale while recording.
+    frame_bytes = 8 if info.float_samples else 4
+    info = info._replace(frames=(path.stat().st_size - info.data_offset) // frame_bytes)
+    settings = sorted(
+        {p for p in LORA_SATELLITES.values() if p.bandwidth < info.sample_rate},
+        key=lambda p: (p.bandwidth, p.sf),
+    )
+    found: list[LoraBurst] = []
+    for i, params in enumerate(settings):
+        blocks = iter_iq_blocks(path, info)
+        for bursts, consumed in detect_stream(blocks, info.sample_rate, params):
+            if cancelled is not None and cancelled():
+                return None
+            found += bursts
+            if progress is not None:
+                progress((i + min(1.0, consumed / max(1, info.frames))) / len(settings))
+    return tuple(sorted(found, key=lambda b: b.seconds))
+
+
 def compute_overview(
     path: Path,
     progress: Callable[[float], None] | None = None,
@@ -179,6 +213,18 @@ def compute_overview(
 ) -> OverviewData | None:
     """Build the whole-recording spectrogram; None if *cancelled* returned True."""
     mm, rate = _open_iq(path)
+    if mode == MODE_LORA:
+        # First half of the progress bar: the image; second half: the detection.
+        def half(start: float) -> Callable[[float], None] | None:
+            if progress is None:
+                return None
+            return lambda f: progress(start + 0.5 * f)
+
+        image = _compute_averaged(mm, rate, MODE_WIDE, half(0.0), cancelled)
+        bursts = None if image is None else _detect_lora(path, half(0.5), cancelled)
+        if image is None or bursts is None:
+            return None
+        return replace(image, mode=MODE_LORA, bursts=bursts)
     if mode in (MODE_WIDE, MODE_NARROW):
         return _compute_averaged(mm, rate, mode, progress, cancelled)
     scale = 1.0 if mm.dtype.kind == "f" else 1.0 / 32768.0
@@ -216,6 +262,7 @@ def remove_background(power_db: np.ndarray, mode: str = MODE_STANDARD) -> np.nda
     The averaged modes also subtract each row's median, which suppresses the
     horizontal stripes that wideband impulse noise leaves across a whole row.
     """
+    mode = MODE_WIDE if mode == MODE_LORA else mode
     out = np.asarray(power_db - np.median(power_db, axis=0, keepdims=True))
     if mode in (MODE_WIDE, MODE_NARROW):
         out = out - np.median(out, axis=1, keepdims=True)
@@ -251,6 +298,7 @@ def to_rgb(power_db: np.ndarray, background_removed: bool, mode: str = MODE_STAN
     averaged modes (with the background removed) anchor the low end at the
     noise floor and use a fixed span above it instead of a high percentile.
     """
+    mode = MODE_WIDE if mode == MODE_LORA else mode
     if background_removed and mode in _SPAN_DB:
         lo = float(np.percentile(power_db, _FLOOR_PERCENTILE[mode]))
         hi = lo + _span_db(power_db, mode)

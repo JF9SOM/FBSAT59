@@ -10,6 +10,7 @@ from pytestqt.qtbot import QtBot
 
 from sdr.overview import (
     DISPLAY_BINS,
+    MODE_LORA,
     MODE_NARROW,
     MODE_STANDARD,
     MODE_WIDE,
@@ -228,3 +229,14 @@ def test_max_pool_keeps_a_single_bright_row() -> None:
     assert small.reshape(-1, 3).max(0).tolist() == [250, 230, 40]
     # A recording already smaller than the target is left alone.
     assert _max_pool_rgb(rgb[:50, :60], 100, 100).shape == (50, 60, 3)
+
+
+def test_lora_mode_without_lora_signal_has_no_boxes(tmp_path: Path) -> None:
+    p = tmp_path / "a.iq.wav"
+    rng = np.random.default_rng(4)
+    noise = rng.standard_normal(200_000) + 1j * rng.standard_normal(200_000)
+    _write_wav(p, (0.01 * noise).astype(np.complex64), stale_header=True)
+    data = compute_overview(p, mode=MODE_LORA)
+    assert data is not None
+    assert data.mode == MODE_LORA
+    assert data.bursts == ()

@@ -7716,3 +7716,23 @@ msgstr ""
 
 msgid "Status beacon"
 msgstr ""
+
+#: src/ui/sdr_overview_dialog.py
+msgid "LoRa (detected bursts)"
+msgstr ""
+
+#: src/ui/sdr_overview_dialog.py
+msgid "LoRa: boxes the transmissions found at the centre of the recording\n(SF8, 62.5 kHz: Polytech Universe satellites). Reads the whole file."
+msgstr ""
+
+#: src/ui/sdr_overview_dialog.py
+#, python-format
+msgid "LoRa burst at %(t).1f s, %(d).2f s long (SF%(sf)d, %(bw)g kHz)"
+msgstr ""
+
+#: src/ui/sdr_overview_dialog.py
+#, python-format
+msgid "%(n)d LoRa burst found"
+msgid_plural "%(n)d LoRa bursts found"
+msgstr[0] ""
+msgstr[1] ""

@@ -29,8 +29,10 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from i18n import _
+from comms.telemetry.lora_phy import LoraBurst
+from i18n import _, ngettext
 from sdr.overview import (
+    MODE_LORA,
     MODE_NARROW,
     MODE_STANDARD,
     MODE_WIDE,
@@ -46,6 +48,10 @@ _MARGIN_L = 56
 _MARGIN_B = 24
 _MARGIN_T = 6
 _MARGIN_R = 8
+# A LoRa box is never lower than this (a 0.3 s packet is under a pixel on a long recording),
+# and a click inside it starts the playback this long before the packet.
+_BOX_MIN_H = 9
+_BOX_LEAD_S = 0.5
 
 
 def _fmt_time(seconds: float) -> str:
@@ -164,12 +170,41 @@ class _OverviewCanvas(QWidget):
     def _plot_rect(self, w: int, h: int) -> QRect:
         return QRect(_MARGIN_L, _MARGIN_T, w - _MARGIN_L - _MARGIN_R, h - _MARGIN_T - _MARGIN_B)
 
+    def _burst_rect(self, burst: LoraBurst, plot: QRect) -> QRect:
+        """The box drawn around *burst* inside the *plot* area."""
+        assert self._data is not None
+        d = self._data
+        width = max(6, round(burst.bandwidth / d.sample_rate * plot.width()))
+        top = plot.top() + burst.seconds / d.duration_s * plot.height()
+        height = burst.duration_s / d.duration_s * plot.height()
+        shown = max(_BOX_MIN_H, round(height))
+        return QRect(
+            plot.center().x() - width // 2, round(top + height / 2 - shown / 2), width, shown
+        )
+
+    def _burst_at(self, pos: QPoint, plot: QRect) -> LoraBurst | None:
+        if self._data is None:
+            return None
+        for burst in self._data.bursts:
+            if self._burst_rect(burst, plot).contains(pos):
+                return burst
+        return None
+
     def _paint(self, p: QPainter, w: int, h: int, fg: QColor) -> None:
         if self._image is None or self._data is None:
             return
         d = self._data
         r = self._plot_rect(w, h)
         p.drawImage(r, self._display_image(r.width(), r.height()))
+        p.setPen(QColor("#ff5050"))
+        for burst in d.bursts:
+            box = self._burst_rect(burst, r)
+            p.drawRect(box)
+            p.drawText(
+                QRect(box.right() + 4, box.center().y() - 8, 80, 16),
+                Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                _fmt_time(burst.seconds),
+            )
         p.setPen(fg)
         p.drawRect(r)
         # Frequency axis (kHz relative to the recording's centre).
@@ -215,7 +250,10 @@ class _OverviewCanvas(QWidget):
             return
         pos: QPoint = event.position().toPoint()  # type: ignore[attr-defined]
         r = self._plot_rect(self.width(), self.height())
-        if r.contains(pos):
+        burst = self._burst_at(pos, r)
+        if burst is not None:
+            self.clicked_at.emit(max(0.0, burst.seconds - _BOX_LEAD_S), 0.0)
+        elif r.contains(pos):
             frac = (pos.y() - r.top()) / max(1, r.height())
             self.clicked_at.emit(
                 float(frac * self._data.duration_s),
@@ -229,6 +267,18 @@ class _OverviewCanvas(QWidget):
         r = self._plot_rect(self.width(), self.height())
         if not r.contains(pos):
             self.hovered.emit("")
+            return
+        burst = self._burst_at(pos, r)
+        if burst is not None:
+            self.hovered.emit(
+                _("LoRa burst at %(t).1f s, %(d).2f s long (SF%(sf)d, %(bw)g kHz)")
+                % {
+                    "t": burst.seconds,
+                    "d": burst.duration_s,
+                    "sf": burst.sf,
+                    "bw": burst.bandwidth / 1000.0,
+                }
+            )
             return
         d = self._data
         t = (pos.y() - r.top()) / r.height() * d.duration_s
@@ -274,6 +324,7 @@ class SdrOverviewDialog(QDialog):
         self._mode_combo.addItem(_("Standard"), MODE_STANDARD)
         self._mode_combo.addItem(_("Wide (weak 9k6 bursts)"), MODE_WIDE)
         self._mode_combo.addItem(_("Narrow (CW / carriers)"), MODE_NARROW)
+        self._mode_combo.addItem(_("LoRa (detected bursts)"), MODE_LORA)
         self._mode_combo.setToolTip(
             _(
                 "Standard: quick look, one short FFT per row.\n"
@@ -288,6 +339,13 @@ class SdrOverviewDialog(QDialog):
         top.addWidget(self._mode_combo)
         self._bg_check = QCheckBox(_("Remove background"))
         self._bg_check.setChecked(True)
+        lora_tip = _(
+            "LoRa: boxes the transmissions found at the centre of the recording\n"
+            "(SF8, 62.5 kHz: Polytech Universe satellites). Reads the whole file."
+        )
+        self._mode_combo.setItemData(
+            self._mode_combo.findData(MODE_LORA), lora_tip, Qt.ItemDataRole.ToolTipRole
+        )
         self._bg_check.setToolTip(
             _(
                 "Subtract each frequency's typical level over the whole recording,\n"
@@ -410,6 +468,11 @@ class SdrOverviewDialog(QDialog):
         mode = self._data.mode
         db = remove_background(self._data.power_db, mode) if bg else self._data.power_db
         self._canvas.set_image(to_rgb(db, bg, mode), self._data)
+        if mode == MODE_LORA:
+            count = len(self._data.bursts)
+            self._info.setText(
+                ngettext("%(n)d LoRa burst found", "%(n)d LoRa bursts found", count) % {"n": count}
+            )
 
     def _on_save(self) -> None:
         img = self._canvas.image()

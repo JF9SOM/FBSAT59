@@ -9262,3 +9262,22 @@ msgstr "その受信時の稼働時間"
 
 msgid "Status beacon"
 msgstr "状態ビーコン"
+
+#: src/ui/sdr_overview_dialog.py
+msgid "LoRa (detected bursts)"
+msgstr "LoRa（検出したバースト）"
+
+#: src/ui/sdr_overview_dialog.py
+msgid "LoRa: boxes the transmissions found at the centre of the recording\n(SF8, 62.5 kHz: Polytech Universe satellites). Reads the whole file."
+msgstr "LoRa: 録音の中心周波数で見つかった送信を枠で表示します\n（SF8・62.5 kHz: Polytech Universe衛星）。ファイル全体を読みます。"
+
+#: src/ui/sdr_overview_dialog.py
+#, python-format
+msgid "LoRa burst at %(t).1f s, %(d).2f s long (SF%(sf)d, %(bw)g kHz)"
+msgstr "LoRaバースト %(t).1f 秒、長さ %(d).2f 秒（SF%(sf)d、%(bw)g kHz）"
+
+#: src/ui/sdr_overview_dialog.py
+#, python-format
+msgid "%(n)d LoRa burst found"
+msgid_plural "%(n)d LoRa bursts found"
+msgstr[0] "LoRaバースト %(n)d 件を検出"
