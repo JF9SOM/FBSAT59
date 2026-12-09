@@ -1578,8 +1578,6 @@ class TelemetryTab(QWidget):
         # no backend process.
         for widget in (self._lbl_baud, self._baud_combo, self._btn_backend_log):
             widget.setVisible(not is_cw and not is_hades and not is_lora)
-        self._btn_satnogs_send.setVisible(not is_lora)  # LoRa frames are not uploaded
-        self._btn_satnogs_toggle.setVisible(not is_lora)
         # Both sub-tabs exist in every mode. In gr-satellites mode "Decoded Fields" shows this
         # project's own format file for the satellite when it has one, plus gr-satellites'
         # own full text of the selected frame.
@@ -2586,14 +2584,19 @@ class TelemetryTab(QWidget):
         self._lbl_status.setStyleSheet("color: #27ae60;")
 
     def _on_lora_frame(self, payload: bytes, seconds: float) -> None:
-        """A packet with a valid CRC: show it and log it (kind "lora"); never uploaded."""
+        """A packet with a valid CRC: show it, log it (kind "lora") and upload it if switched on."""
         norad = self._lora_norad
         if norad is None or self._fast_job is None:
             return
         when = self._fast_start + datetime.timedelta(seconds=float(seconds))
         sat_name = self._satellite_name(norad) or "—"
         log_id = self._persist_lora_row(bytes(payload), norad, when)
-        self._append_lora_row(bytes(payload), norad, sat_name, when, log_id)
+        reliable = self._fast_time_known
+        row = _Ax25Row(raw=bytes(payload), when=when, reliable=reliable, norad=norad, log_id=log_id)
+        self._append_lora_row(bytes(payload), norad, sat_name, when, log_id, row)
+        # The CRC matched, so the bytes are exactly what the satellite sent: the SatNOGS DB
+        # takes them as they are (it has no LoRa demodulator of its own, so uploads are by hand).
+        self._submit_raw_frame(bytes(payload), norad, when, reliable, row)
 
     def _append_lora_row(
         self,
@@ -2602,6 +2605,7 @@ class TelemetryTab(QWidget):
         sat_name: str,
         when: datetime.datetime,
         log_id: int | None,
+        ax25_row: _Ax25Row | None = None,
     ) -> None:
         decoded = lora_fields.telemetry_frame(payload, norad, sat_name)
         self._append_row(
@@ -2610,6 +2614,7 @@ class TelemetryTab(QWidget):
             data=format_frame_hex(payload),
             norad=norad,
             ts=when,
+            ax25_row=ax25_row,
             decoded=decoded,
         )
         if log_id is not None:
@@ -4143,7 +4148,19 @@ class TelemetryTab(QWidget):
             if when.tzinfo is None:
                 when = when.replace(tzinfo=datetime.UTC)
             if kind == "lora":
-                self._append_lora_row(whole, norad, name or "—", when, log_id)
+                saved_row = (
+                    _Ax25Row(
+                        raw=whole,
+                        when=when,
+                        reliable=reliable,
+                        norad=norad,
+                        sent=uploaded is not None,
+                        log_id=log_id,
+                    )
+                    if whole
+                    else None
+                )
+                self._append_lora_row(whole, norad, name or "—", when, log_id, saved_row)
                 loaded += 1
                 continue
             if kind == "hades":

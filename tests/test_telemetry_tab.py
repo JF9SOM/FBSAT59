@@ -1848,3 +1848,35 @@ def test_building_the_tab_does_not_overwrite_the_saved_mode(
     assert tab._current_mode() == telemetry_tab_mod._MODE_CW
     saved = conn.execute("SELECT value FROM app_settings WHERE key = 'telemetry_mode'").fetchone()
     assert saved["value"] == telemetry_tab_mod._MODE_CW
+
+
+def test_lora_mode_shows_the_satnogs_buttons_and_uploads_a_frame(
+    qtbot: QtBot, conn: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rec = _RecordingUploader()
+    monkeypatch.setattr(telemetry_tab_mod, "get_satnogs_uploader", lambda: rec)
+    tab = TelemetryTab(conn, _FakeRadioControl())
+    qtbot.addWidget(tab)
+    tab.show()
+    tab._combo_mode.setCurrentText("LoRa")
+    assert tab._btn_satnogs_toggle.isVisibleTo(tab)
+    assert tab._btn_satnogs_send.isVisibleTo(tab)
+
+    monkeypatch.setattr(tab, "_persist_lora_row", lambda *a: None)
+    monkeypatch.setattr(tab, "_find_logged_duplicate", lambda *a, **k: None)
+    tab._lora_norad = 46494
+    tab._fast_job = object()
+    tab._fast_start = datetime.datetime(2026, 12, 8, 23, 10, 47, tzinfo=datetime.UTC)
+    tab._fast_time_known = True
+    payload = bytes(range(20))
+    tab._on_lora_frame(payload, 382.5)
+
+    assert len(rec.calls) == 1
+    _conn, raw, norad, when = rec.calls[0]
+    assert (raw, norad) == (payload, 46494)
+    assert when == tab._fast_start + datetime.timedelta(seconds=382.5)
+    # the row can be sent by hand later
+    assert len(tab._selected_ax25_rows()) == 0
+    tab._table.selectRow(0)
+    assert [r.raw for r in tab._selected_ax25_rows()] == [payload]
+    tab._fast_job = None  # nothing to stop

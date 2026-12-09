@@ -53,7 +53,7 @@ OS ごとの注意:
 
 ### LoRa テレメトリー
 
-「通信 > テレメトリー」のモード **LoRa** は、IQ 録音の LoRa パケットを復号します（現時点では録音ファイルのみ。「📂 Decode IQ Recording…」を使います）。対象は Polytech Universe-3・4・5 と CSTP-1.2（帯域 62.5 kHz、SF8）、Kosar 1.5（帯域 125 kHz、SF8）、NORBI（帯域 250 kHz、SF10）で、実際の受信で確認できているのは Universe-3・CSTP-1.2・Kosar 1.5・NORBI です。CRC が一致したパケットだけを表示します。電圧・温度などの項目表示は Universe-3 と CSTP-1.2 の定期ビーコン、NORBI のフレーム、Kosar 1.5 のパケットのみです（Kosar 1.5 は項目名の一部が推測です。詳細は docs/telemetry.md。文字は ASCII View タブでも見られます）。SatNOGS へは送信しません。録音のどこにパケットがあるかは、全体スペクトログラム（SDR コントロールの「Open…」で開きます）のモードを **LoRa** にすると、検出したバーストが赤枠で表示されます。枠をクリックするとそこから再生します。
+「通信 > テレメトリー」のモード **LoRa** は、IQ 録音の LoRa パケットを復号します（現時点では録音ファイルのみ。「📂 Decode IQ Recording…」を使います）。対象は Polytech Universe-3・4・5 と CSTP-1.2（帯域 62.5 kHz、SF8）、Kosar 1.5（帯域 125 kHz、SF8）、NORBI（帯域 250 kHz、SF10）で、実際の受信で確認できているのは Universe-3・CSTP-1.2・Kosar 1.5・NORBI です。CRC が一致したパケットだけを表示します。電圧・温度などの項目表示は Universe-3 と CSTP-1.2 の定期ビーコン、NORBI のフレーム、Kosar 1.5 のパケットのみです（Kosar 1.5 は項目名の一部が推測です。詳細は docs/telemetry.md。文字は ASCII View タブでも見られます）。「SatNOGS Upload」を ON にすると（または「Send selected」で）フレームをそのまま SatNOGS DB へ送信します。録音のどこにパケットがあるかは、全体スペクトログラム（SDR コントロールの「Open…」で開きます）のモードを **LoRa** にすると、検出したバーストが赤枠で表示されます。枠をクリックするとそこから再生します。
 
 ## 6. 自動追尾/記録（Autotrack/Record）
 
