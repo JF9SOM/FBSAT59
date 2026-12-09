@@ -9477,3 +9477,59 @@ msgstr "電源系モジュールの状態"
 #: src/comms/telemetry/lora_fields.py
 msgid "Frame CRC"
 msgstr "フレーム CRC"
+
+#: src/comms/telemetry/lora_fields.py
+msgid "Kosar 1.5 telemetry"
+msgstr "Kosar 1.5 テレメトリー"
+
+#: src/comms/telemetry/lora_fields.py
+msgid "Time (raw)"
+msgstr "時刻（生の値）"
+
+#: src/comms/telemetry/lora_fields.py
+msgid "Mode (raw)"
+msgstr "モード（生の値）"
+
+#: src/comms/telemetry/lora_fields.py
+msgid "Position"
+msgstr "位置"
+
+#: src/comms/telemetry/lora_fields.py
+msgid "Velocity"
+msgstr "速度"
+
+#: src/comms/telemetry/lora_fields.py
+msgid "Quaternion A"
+msgstr "クォータニオン A"
+
+#: src/comms/telemetry/lora_fields.py
+msgid "Quaternion B"
+msgstr "クォータニオン B"
+
+#: src/comms/telemetry/lora_fields.py
+msgid "Attitude vector"
+msgstr "姿勢ベクトル"
+
+#: src/comms/telemetry/lora_fields.py
+msgid "Latitude"
+msgstr "緯度"
+
+#: src/comms/telemetry/lora_fields.py
+msgid "Longitude"
+msgstr "経度"
+
+#: src/comms/telemetry/lora_fields.py
+msgid "Altitude"
+msgstr "高度"
+
+#: src/comms/telemetry/lora_fields.py
+msgid "Channel {channel} value {n}"
+msgstr "チャンネル {channel} の値 {n}"
+
+#: src/comms/telemetry/lora_fields.py
+msgid "Battery voltage (block {block}, {n})"
+msgstr "バッテリー電圧（ブロック {block}、{n}）"
+
+#: src/comms/telemetry/lora_fields.py
+msgid "Register block {block} value {n}"
+msgstr "レジスタブロック {block} の値 {n}"

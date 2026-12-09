@@ -7932,3 +7932,59 @@ msgstr ""
 #: src/comms/telemetry/lora_fields.py
 msgid "Frame CRC"
 msgstr ""
+
+#: src/comms/telemetry/lora_fields.py
+msgid "Kosar 1.5 telemetry"
+msgstr ""
+
+#: src/comms/telemetry/lora_fields.py
+msgid "Time (raw)"
+msgstr ""
+
+#: src/comms/telemetry/lora_fields.py
+msgid "Mode (raw)"
+msgstr ""
+
+#: src/comms/telemetry/lora_fields.py
+msgid "Position"
+msgstr ""
+
+#: src/comms/telemetry/lora_fields.py
+msgid "Velocity"
+msgstr ""
+
+#: src/comms/telemetry/lora_fields.py
+msgid "Quaternion A"
+msgstr ""
+
+#: src/comms/telemetry/lora_fields.py
+msgid "Quaternion B"
+msgstr ""
+
+#: src/comms/telemetry/lora_fields.py
+msgid "Attitude vector"
+msgstr ""
+
+#: src/comms/telemetry/lora_fields.py
+msgid "Latitude"
+msgstr ""
+
+#: src/comms/telemetry/lora_fields.py
+msgid "Longitude"
+msgstr ""
+
+#: src/comms/telemetry/lora_fields.py
+msgid "Altitude"
+msgstr ""
+
+#: src/comms/telemetry/lora_fields.py
+msgid "Channel {channel} value {n}"
+msgstr ""
+
+#: src/comms/telemetry/lora_fields.py
+msgid "Battery voltage (block {block}, {n})"
+msgstr ""
+
+#: src/comms/telemetry/lora_fields.py
+msgid "Register block {block} value {n}"
+msgstr ""

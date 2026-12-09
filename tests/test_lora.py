@@ -185,3 +185,46 @@ def test_norbi_is_registered_and_its_frame_is_decoded() -> None:
     assert len(frame.fields) == len(lora_fields.type_tabs(46494)["NORBI"]["fields"])  # type: ignore[arg-type]
     assert lora_fields.telemetry_frame(_NORBI_FRAME[:-1], 46494) is None
     assert lora_fields.telemetry_frame(_NORBI_FRAME, 57191) is None
+
+
+# Real Kosar 1.5 packets of 2026-12-08 (the first, second and eleventh of the logged ones).
+_KOSAR_QUATERNIONS = bytes.fromhex(
+    "54494e594753f266062f185702c6580300060660134301c2ed673f06066013430234ebb3be06066013430326c86cbe06066013430477d3423d060660124301152fee3e060660124302979b173f0606601243038417073f0606601243042a2ec93e06066021430100000040"
+)
+_KOSAR_VOLTAGES = bytes.fromhex(
+    "54494e594753f2010302780f700f760f3f010301730f750f750f40060660d943010000b442060660d943020000b4c2060660d9430300000000060660d94304660ab640060660d943050a00b4c2060660da43010000b442060660da43020000b4c2060660da430300000000"
+)
+_KOSAR_ORBIT = bytes.fromhex(
+    "54494e594753f20606603343036e52054966062f1857019009000006062f185702025903000606602843017536a2c90606602843021dbc4bc8060660284303e229cd4a0606602943015b9c9545060660294302b6d4b8450606602943030f268c440606602e430100000000"
+)
+
+
+def _kosar_values(packet: bytes) -> dict[str, float]:
+    frame = lora_fields.telemetry_frame(packet, 67264, "Kosar 1.5")
+    assert frame is not None
+    assert frame.telemetry_id == "KOSAR"
+    return {f.name: f.scaled_value for f in frame.fields}
+
+
+def test_kosar_quaternion_has_unit_length() -> None:
+    values = _kosar_values(_KOSAR_QUATERNIONS)
+    norm = sum(values[f"quat_b_{i}"] ** 2 for i in (1, 2, 3, 4)) ** 0.5
+    assert abs(norm - 1.0) < 1e-4
+    assert values["mode"] == 2.0
+
+
+def test_kosar_voltages_and_orbit() -> None:
+    voltages = _kosar_values(_KOSAR_VOLTAGES)
+    assert voltages["bat_v_2_1"] == 3960  # 0x0F78
+    assert 3900 < voltages["bat_v_1_2"] < 4100
+    orbit = _kosar_values(_KOSAR_ORBIT)
+    assert abs(orbit["altitude"] - 546_086.875) < 1  # altitude of the burst at 12:56:10
+    assert orbit["pos_x"] == -1_328_846.625
+
+
+def test_kosar_other_packets_are_not_decoded() -> None:
+    assert lora_fields.telemetry_frame(b"TINYGS" + bytes(20), 67264) is None
+    assert lora_fields.telemetry_frame(_KOSAR_ORBIT, 57191) is None
+    tab = lora_fields.type_tabs(67264)["KOSAR"]["fields"]
+    names = {f["name"] for f in tab}  # type: ignore[union-attr]
+    assert {"latitude", "bat_v_1_1", "quat_a_1", "ch_43d9_1"} <= names

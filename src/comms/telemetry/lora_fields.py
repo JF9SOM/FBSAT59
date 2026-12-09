@@ -13,6 +13,17 @@ was found by matching a recording with the public frames of DK3WN, 2026-12-09). 
 is the Kaitai definition published by the operator (norby-specs, also proposed to SatNOGS
 as norbi.ksy). Its units table is not available, so only temperatures and the RSSI / SNR
 carry a unit; the other values are shown as raw numbers.
+
+Kosar 1.5: the operator has not published the layout. It was worked out from 71 logged
+packets of the 2026-12-08/09 receptions (2026-12-09). After "TINYGS" and 0xF2 a packet is
+a series of 10-byte records (a packet never splits one). A float record is
+06 06 60, a 16-bit channel number (0x43xx), a sub-index and a little-endian float32.
+Quaternions (channels 0x4312 and 0x4313, norm exactly 1) and latitude / longitude / altitude
+(0x4333, moving along the orbit) are certain; position and velocity (0x4328, 0x4329) are
+plausible by size but never changed in the recordings. Records 01 03 NN carry three 16-bit
+numbers; for NN 1-3, 5 and 6 they are about 3950-4040, taken to be battery voltages in mV.
+Every other channel is shown under its number. A packet holds only some of the records,
+so a frame carries only some of the fields.
 """
 
 from __future__ import annotations
@@ -29,6 +40,7 @@ POLYTECH_UNIVERSE_3 = 57191
 CSTP_1_2 = 57186
 KOSAR_1_5 = 67264
 NORBI = 46494
+KOSAR_MAGIC = b"TINYGS\xf2"
 # Satellites whose status beacon has the layout below (both verified on real receptions).
 STATUS_BEACON_NORADS = frozenset({POLYTECH_UNIVERSE_3, CSTP_1_2})
 
@@ -42,7 +54,7 @@ LORA_SATELLITES: dict[int, LoraParams] = {
     NORBI: LoraParams(250000, 10, ldro=True),
 }
 # Satellites the tab can show decoded fields for.
-DECODED_NORADS = STATUS_BEACON_NORADS | {NORBI}
+DECODED_NORADS = STATUS_BEACON_NORADS | {NORBI, KOSAR_1_5}
 
 # The packets carry no readable callsign, so it is a registered value; only the ones
 # found in public lists are filled in.
@@ -100,6 +112,13 @@ def _labels() -> list[tuple[str, str]]:
 
 def type_tabs(norad: int | None = None) -> dict[str, dict[str, object]]:
     """The "Decoded Fields" sub-tab skeleton (of NORBI, or else of the status beacon)."""
+    if norad is not None and norad_alias.original_norad(norad) == KOSAR_1_5:
+        return {
+            _KOSAR_ID: {
+                "label": _("Kosar 1.5 telemetry"),
+                "fields": [{"name": name, "label": label} for name, label, _unit in _kosar_spec()],
+            }
+        }
     if norad is not None and norad_alias.original_norad(norad) == NORBI:
         return {
             _NORBI_ID: {
@@ -218,9 +237,151 @@ def _norbi_frame(payload: bytes, norad: int, satellite_name: str) -> TelemetryFr
     )
 
 
+_KOSAR_ID = "KOSAR"
+_KOSAR_RECORD = 10
+_KOSAR_FLOAT_MARK = bytes.fromhex("060660")
+_KOSAR_VOLTAGE_BLOCKS = frozenset({1, 2, 3, 5, 6})
+_KOSAR_BLOCKS = range(1, 10)
+
+
+def _kosar_known() -> dict[int, tuple[int, str, str, str]]:
+    """channel -> (number of values, name stem, label, unit); translated when asked."""
+    return {
+        0x4311: (1, "time", _("Time (raw)"), "s"),
+        0x4321: (1, "mode", _("Mode (raw)"), ""),
+        0x4333: (3, "geo", "", ""),
+        0x4328: (3, "pos", _("Position"), "m"),
+        0x4329: (3, "vel", _("Velocity"), "m/s"),
+        0x4312: (4, "quat_a", _("Quaternion A"), ""),
+        0x4313: (4, "quat_b", _("Quaternion B"), ""),
+        0x4315: (3, "att_vec", _("Attitude vector"), ""),
+    }
+
+
+_KOSAR_OTHER = {
+    0x432E: 4,
+    0x4330: 2,
+    0x4331: 1,
+    0x4351: 3,
+    0x43D9: 5,
+    0x43DA: 5,
+    0x43DB: 5,
+    0x43DC: 5,
+    0x43DD: 5,
+    0x43DE: 3,
+}
+_KOSAR_AXES = "xyz"
+
+
+def _kosar_geo() -> tuple[tuple[str, str, str], ...]:
+    return (
+        ("latitude", _("Latitude"), "°"),
+        ("longitude", _("Longitude"), "°"),
+        ("altitude", _("Altitude"), "m"),
+    )
+
+
+def _kosar_float_field(channel: int, sub: int) -> tuple[str, str, str] | None:
+    """(name, label, unit) of float value *sub* (1..) of *channel*, or None if out of range."""
+    known = _kosar_known()
+    if channel in known:
+        count, stem, label, unit = known[channel]
+        if not 1 <= sub <= count:
+            return None
+        if channel == 0x4333:
+            return _kosar_geo()[sub - 1]
+        if count == 1:
+            return stem, label, unit
+        suffix = _KOSAR_AXES[sub - 1] if count == 3 else str(sub)
+        text = suffix.upper() if count == 3 else suffix
+        return f"{stem}_{suffix}", f"{label} {text}", unit
+    count = _KOSAR_OTHER.get(channel, 0)
+    if not 1 <= sub <= count:
+        return None
+    return (
+        f"ch_{channel:04x}_{sub}",
+        _("Channel {channel} value {n}").format(channel=f"0x{channel:04X}", n=sub),
+        "",
+    )
+
+
+def _kosar_block_field(block: int, index: int) -> tuple[str, str, str] | None:
+    """(name, label, unit) of 16-bit value *index* (1..3) of block *block* (1..9)."""
+    if block not in _KOSAR_BLOCKS or not 1 <= index <= 3:
+        return None
+    if block in _KOSAR_VOLTAGE_BLOCKS:
+        label = _("Battery voltage (block {block}, {n})")
+        return f"bat_v_{block}_{index}", label.format(block=block, n=index), "mV"
+    label = _("Register block {block} value {n}")
+    return f"reg_{block}_{index}", label.format(block=block, n=index), ""
+
+
+def _kosar_spec() -> list[tuple[str, str, str]]:
+    """(name, label, unit) of every Kosar 1.5 field, in display order."""
+    out: list[tuple[str, str, str]] = []
+    known = _kosar_known()
+    for channel in sorted([*known, *_KOSAR_OTHER]):
+        count = known[channel][0] if channel in known else _KOSAR_OTHER[channel]
+        for sub in range(1, count + 1):
+            field_ = _kosar_float_field(channel, sub)
+            if field_ is not None:
+                out.append(field_)
+    for block in _KOSAR_BLOCKS:
+        for index in (1, 2, 3):
+            field_ = _kosar_block_field(block, index)
+            if field_ is not None:
+                out.append(field_)
+    return out
+
+
+def _kosar_frame(payload: bytes, norad: int, satellite_name: str) -> TelemetryFrame | None:
+    """The fields of the records a Kosar 1.5 packet holds, or None if it has none."""
+    if not payload.startswith(KOSAR_MAGIC):
+        return None
+    body = payload[len(KOSAR_MAGIC) :]
+    values: dict[str, tuple[str, str, float]] = {}
+    for start in range(0, len(body) - _KOSAR_RECORD + 1, _KOSAR_RECORD):
+        record = body[start : start + _KOSAR_RECORD]
+        found: tuple[str, str, str] | None = None
+        number = 0.0
+        if record[:3] == _KOSAR_FLOAT_MARK:
+            number = float(struct.unpack_from("<f", record, 6)[0])
+            found = _kosar_float_field(int.from_bytes(record[3:5], "little"), record[5])
+            if not -1e12 < number < 1e12:  # a few slots hold garbage
+                found = None
+        elif record[:2] == b"\x01\x03":
+            for index in (1, 2, 3):
+                block_field = _kosar_block_field(record[2], index)
+                if block_field is None:
+                    break
+                offset = 3 + 2 * (index - 1)
+                raw = int.from_bytes(record[offset : offset + 2], "little", signed=True)
+                values[block_field[0]] = (block_field[1], block_field[2], float(raw))
+        if found is not None:
+            values[found[0]] = (found[1], found[2], number)
+    if not values:
+        return None
+    order = [name for name, _label, _unit in _kosar_spec() if name in values]
+    fields = []
+    for name in order:
+        label, unit, number = values[name]
+        fields.append(TelemetryField(name, label, number, number, unit))
+    return TelemetryFrame(
+        norad=norad,
+        callsign=callsign(norad),
+        satellite_name=satellite_name,
+        raw_hex=payload.hex(),
+        fields=fields,
+        telemetry_id=_KOSAR_ID,
+        telemetry_label=_("Kosar 1.5 telemetry"),
+    )
+
+
 def telemetry_frame(payload: bytes, norad: int, satellite_name: str = "") -> TelemetryFrame | None:
-    """Decoded fields of a status beacon or a NORBI frame, or None for anything else."""
+    """Decoded fields of a status beacon, a NORBI or a Kosar 1.5 packet, else None."""
     bundled = norad_alias.original_norad(norad)
+    if bundled == KOSAR_1_5:
+        return _kosar_frame(payload, norad, satellite_name)
     if bundled == NORBI:
         return _norbi_frame(payload, norad, satellite_name)
     if bundled not in STATUS_BEACON_NORADS:
