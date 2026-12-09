@@ -249,3 +249,37 @@ def test_live_demod_decodes_blocks_and_counts_input(qtbot) -> None:  # noqa: ANN
     qtbot.waitUntil(lambda: bool(got), timeout=60000)
     demod.stop()
     assert got[0][0] == b"hello live"
+
+
+def test_packet_with_doppler_clock_drift_is_decoded() -> None:
+    """A satellite's Doppler also stretches the chirp clock: the bins slide along the packet."""
+    payload = bytes(range(60))
+    clean = _packet(payload, sf=8, cr=1)
+    stretch = 1 + 3.0e-4  # exaggerated, so the 4-fold oversampled test packet shows the effect
+    t = np.arange(int(len(clean) / stretch)) * stretch
+    drifted = np.interp(t, np.arange(len(clean)), clean.real) + 1j * np.interp(
+        t, np.arange(len(clean)), clean.imag
+    )
+    rng = np.random.default_rng(3)
+    quiet = rng.normal(size=4000) * 0.02 + 1j * rng.normal(size=4000) * 0.02
+    iq = np.concatenate([quiet, drifted, quiet]).astype(np.complex64)
+    params = lora_phy.LoraParams(31250, 8)
+    frames = [f for found, _ in lora_phy.decode_stream([iq], 125000, params) for f in found]
+    assert [f.payload for f in frames] == [payload]
+
+
+_MULE_FRAME = bytes.fromhex(
+    "8effffffff0a0601c5367c00000000f10f00006b228e10ac3242524b204d57205645523a31325f30314d0000"
+    "0000002e00007a00000000021a000e350b89f627020000000000000000000000000000000000000000000000"
+    "0000000000000000000000000000000000000000000000000007461fd303d30300000feef6f7f300001afa00"
+    "00cb360c0000000008c0ec"
+)
+
+
+def test_mule_4t_uses_the_norbi_radio_settings_and_layout() -> None:
+    assert lora_fields.LORA_SATELLITES[67286] == lora_phy.LoraParams(250000, 10, ldro=True)
+    assert 67286 in lora_fields.DECODED_NORADS
+    frame = lora_fields.telemetry_frame(_MULE_FRAME, 67286, "Mule 4T")
+    assert frame is not None
+    values = {f.name: (f.unit if f.is_string else f.scaled_value) for f in frame.fields}
+    assert values["brk_title"] == "BRK MW VER:12_01M"

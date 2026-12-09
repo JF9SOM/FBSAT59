@@ -14,6 +14,9 @@ is the Kaitai definition published by the operator (norby-specs, also proposed t
 as norbi.ksy). Its units table is not available, so only temperatures and the RSSI / SNR
 carry a unit; the other values are shown as raw numbers.
 
+Mule 4T (67286) is the same bus: a 2026-12-09 recording gave two packets with the same header,
+marker and "BRK MW VER" text, on the same radio settings. Its frames use the NORBI layout.
+
 Kosar 1.5: the operator has not published the layout. It was worked out from 71 logged
 packets of the 2026-12-08/09 receptions (2026-12-09). After "TINYGS" and 0xF2 a packet is
 a series of 10-byte records (a packet never splits one). A float record is
@@ -40,6 +43,8 @@ POLYTECH_UNIVERSE_3 = 57191
 CSTP_1_2 = 57186
 KOSAR_1_5 = 67264
 NORBI = 46494
+MULE_4T = 67286  # the same NORBY bus: same radio settings and frame layout
+_NORBY_BUS = frozenset({NORBI, MULE_4T})
 KOSAR_MAGIC = b"TINYGS\xf2"
 # Satellites whose status beacon has the layout below (both verified on real receptions).
 STATUS_BEACON_NORADS = frozenset({POLYTECH_UNIVERSE_3, CSTP_1_2})
@@ -52,9 +57,10 @@ LORA_SATELLITES: dict[int, LoraParams] = {
     CSTP_1_2: LoraParams(62500, 8),
     KOSAR_1_5: LoraParams(125000, 8),
     NORBI: LoraParams(250000, 10, ldro=True),
+    MULE_4T: LoraParams(250000, 10, ldro=True),
 }
 # Satellites the tab can show decoded fields for.
-DECODED_NORADS = STATUS_BEACON_NORADS | {NORBI, KOSAR_1_5}
+DECODED_NORADS = STATUS_BEACON_NORADS | _NORBY_BUS | {KOSAR_1_5}
 
 # The packets carry no readable callsign, so it is a registered value; only the ones
 # found in public lists are filled in.
@@ -119,7 +125,7 @@ def type_tabs(norad: int | None = None) -> dict[str, dict[str, object]]:
                 "fields": [{"name": name, "label": label} for name, label, _unit in _kosar_spec()],
             }
         }
-    if norad is not None and norad_alias.original_norad(norad) == NORBI:
+    if norad is not None and norad_alias.original_norad(norad) in _NORBY_BUS:
         return {
             _NORBI_ID: {
                 "label": _("NORBI telemetry"),
@@ -382,7 +388,7 @@ def telemetry_frame(payload: bytes, norad: int, satellite_name: str = "") -> Tel
     bundled = norad_alias.original_norad(norad)
     if bundled == KOSAR_1_5:
         return _kosar_frame(payload, norad, satellite_name)
-    if bundled == NORBI:
+    if bundled in _NORBY_BUS:
         return _norbi_frame(payload, norad, satellite_name)
     if bundled not in STATUS_BEACON_NORADS:
         return None

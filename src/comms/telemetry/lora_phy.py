@@ -26,6 +26,13 @@ _OVERLAP_S = 3.0
 # decoded or not depending on where the 20 s chunk began.
 _TIMING_STEPS = tuple(sorted(range(-8, 9), key=abs))
 _CARRIER_STEPS = (0.0, -0.125, 0.125, -0.25, 0.25, -0.375, 0.375, -0.5, 0.5)
+# Drift of the symbol bin along the packet (bins per symbol). A satellite's Doppler shift also
+# scales the chirp clock (about 20 ppm at 7 km/s), so the demodulated bins slide by several
+# bins over a long packet; a slope hypothesis removes that. Zero is tried first, with the full
+# timing/carrier search; the others only with a narrow one.
+_SLOPES = (0.0, *(v * s for v in (0.01, 0.02, 0.03, 0.04, 0.06, 0.08) for s in (1, -1)))
+_SLOPE_TIMING_STEPS = tuple(sorted(range(-3, 4), key=abs))
+_SLOPE_CARRIER_STEPS = (0.0, -0.25, 0.25)
 _MAX_SYMBOLS = 550  # the longest SF8 packet (255 bytes, 4/8) and its preamble
 
 
@@ -227,6 +234,58 @@ def _decode_symbols(symbols: _Symbols, sf: int, ldro: bool = False) -> tuple[byt
     return payload, cr
 
 
+def _search(
+    span: np.ndarray,
+    params: LoraParams,
+    p0: int,
+    boundary: int,
+    n: int,
+    cfo: float,
+    slope: float,
+    timing: tuple[int, ...],
+    carrier: tuple[float, ...],
+    down: np.ndarray,
+    up: np.ndarray,
+    first: int,
+) -> tuple[bytes, int, float, int] | None:
+    """Try the timing and carrier steps for one symbol-bin *slope*; the first CRC match wins."""
+    os_ = _OVERSAMPLE
+    for dt in timing:
+        offset = boundary + dt
+        sub = span[offset % os_ :: os_]
+        start = offset // os_
+        index = np.arange(len(sub)) - start
+        for df in carrier:
+            phase = (cfo + df) / n * index
+            if slope:
+                phase = phase + slope / (2 * n * n) * index.astype(np.float64) ** 2
+            rotation = np.exp(-2j * np.pi * phase)
+            signal = sub * rotation.astype(np.complex64)
+            lo = max(0, (p0 - start) // n - 2)
+            scores = []
+            for k in range(lo, lo + 26):  # preamble 0, 0 then (sync) then SFD down, down
+                if start + (k + 6) * n > len(signal) or start + k * n < 0:
+                    continue
+                w = signal[start + k * n : start + (k + 6) * n].reshape(6, n)
+                score = (
+                    abs(np.sum(w[0] * down))
+                    + abs(np.sum(w[1] * down))
+                    + abs(np.sum(w[4] * up))
+                    + abs(np.sum(w[5] * up))
+                )
+                scores.append((score, k))
+            if not scores:
+                continue
+            k = max(scores)[1]
+            data_start = start + k * n + 6 * n + n // 4
+            result = _decode_symbols(_Symbols(signal, data_start, n, down), params.sf, params.ldro)
+            if result is not None:
+                payload, cr = result
+                cfo_hz = (cfo + df) * params.bandwidth / n
+                return payload, cr, cfo_hz, first + data_start * os_ + offset % os_
+    return None
+
+
 def _demodulate(
     filtered: np.ndarray, params: LoraParams, preamble: int
 ) -> tuple[bytes, int, float, int] | None:
@@ -268,37 +327,14 @@ def _demodulate(
             continue
         boundary = int(round((p0 + n - (u - cfo) % n) * os_))
         span = segment[: (p0 + _MAX_SYMBOLS * n) * os_]
-        for dt in _TIMING_STEPS:
-            offset = boundary + dt
-            sub = span[offset % os_ :: os_]
-            start = offset // os_
-            for df in _CARRIER_STEPS:
-                rotation = np.exp(-2j * np.pi * (cfo + df) / n * np.arange(len(sub)))
-                signal = sub * rotation.astype(np.complex64)
-                lo = max(0, (p0 - start) // n - 2)
-                scores = []
-                for k in range(lo, lo + 26):  # preamble 0, 0 then (sync) then SFD down, down
-                    if start + (k + 6) * n > len(signal) or start + k * n < 0:
-                        continue
-                    w = signal[start + k * n : start + (k + 6) * n].reshape(6, n)
-                    score = (
-                        abs(np.sum(w[0] * down))
-                        + abs(np.sum(w[1] * down))
-                        + abs(np.sum(w[4] * up))
-                        + abs(np.sum(w[5] * up))
-                    )
-                    scores.append((score, k))
-                if not scores:
-                    continue
-                k = max(scores)[1]
-                data_start = start + k * n + 6 * n + n // 4
-                result = _decode_symbols(
-                    _Symbols(signal, data_start, n, down), params.sf, params.ldro
-                )
-                if result is not None:
-                    payload, cr = result
-                    cfo_hz = (cfo + df) * params.bandwidth / n
-                    return payload, cr, cfo_hz, first + data_start * os_ + offset % os_
+        for slope in _SLOPES:
+            timing = _TIMING_STEPS if slope == 0 else _SLOPE_TIMING_STEPS
+            carrier = _CARRIER_STEPS if slope == 0 else _SLOPE_CARRIER_STEPS
+            result = _search(
+                span, params, p0, boundary, n, cfo, slope, timing, carrier, down, up, first
+            )
+            if result is not None:
+                return result
     return None
 
 
