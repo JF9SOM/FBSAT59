@@ -514,6 +514,8 @@ class TelemetryTab(QWidget):
         self._hades_demod_pipeline: Any | None = None
         self._hades_norad: int | None = None
         self._lora_norad: int | None = None
+        self._lora_demod: Any | None = None
+        self._lora_demod_pipeline: Any | None = None
         # "Import CSV…": frames from SatNOGS DB are being added (their times come from the
         # file, they are never sent back, and the log is checked for copies).
         self._importing = False
@@ -1057,8 +1059,7 @@ class TelemetryTab(QWidget):
         HADES FSK / gr-satellites mode with Speed "Fast": ask for a file and decode all of it at
         once instead.
         """
-        # LoRa has no live decoder yet: a recording is always decoded from the file.
-        if self._current_mode() == _MODE_LORA or (
+        if (
             self._combo_decode_speed.isVisibleTo(self)
             and self._combo_decode_speed.currentData() == "fast"
         ):
@@ -1683,11 +1684,11 @@ class TelemetryTab(QWidget):
     def _update_decode_speed_visibility(self) -> None:
         """Show the Speed choice where a recording can be decoded at once.
 
-        HADES FSK, gr-satellites and CW TLM always; AX.25 at every baud: the coherent MSK
+        HADES FSK, gr-satellites, LoRa and CW TLM always; AX.25 at every baud: the coherent MSK
         detector at 4800 / 9600, Direwolf fed with the satellite AFSK front end at 1200.
         """
         mode = self._current_mode()
-        visible = mode in (_MODE_GR, _MODE_HADES, _MODE_CW) or (
+        visible = mode in (_MODE_GR, _MODE_HADES, _MODE_CW, _MODE_LORA) or (
             mode == _MODE_AFSK and self._baud_combo.currentData() in _FAST_AX25_BAUDS
         )
         self._lbl_decode_speed.setVisible(visible)
@@ -1808,11 +1809,9 @@ class TelemetryTab(QWidget):
         self._warned_upload_failure = False
         mode = self._current_mode()
         if mode == _MODE_LORA:
-            self._set_error(
-                "⚠ " + _("Live LoRa reception is not supported yet: use Decode IQ Recording.")
-            )
-            return
-        if mode == _MODE_CW:
+            if not self._start_lora_live():
+                return
+        elif mode == _MODE_CW:
             if not self._start_cw_tlm():
                 return
         elif mode == _MODE_GR:
@@ -1832,6 +1831,7 @@ class TelemetryTab(QWidget):
         self._pending_start = False
         self._stop_gr_satellites()
         self._stop_hades()
+        self._stop_lora_live()
         self._stop_fast_decode()
         self._stop_engine()
         self._stop_cw_tlm()
@@ -2543,7 +2543,7 @@ class TelemetryTab(QWidget):
 
     def _start_lora_decode(self, path: Path) -> bool:
         """Decode the LoRa packets of *path*; False (reason on screen) if it cannot."""
-        if self._fast_job is not None:
+        if self._fast_job is not None or self._lora_demod is not None:
             self._set_error("⚠ " + _("Stop the running decoder first."))
             return False
         norad = self._combo_lora_sat.currentData()
@@ -2574,6 +2574,60 @@ class TelemetryTab(QWidget):
         job.start()
         return True
 
+    def _start_lora_live(self) -> bool:
+        """Subscribe a LoraSdrDemod to the SDR pipeline; False (reason on screen) if not."""
+        if self._lora_demod is not None:
+            return True
+        if self._fast_job is not None:
+            self._set_error("⚠ " + _("Stop the running decoder first."))
+            return False
+        norad = self._combo_lora_sat.currentData()
+        if not isinstance(norad, int):
+            self._set_error("⚠ " + _("Select a satellite first."))
+            return False
+        pipeline = self._sdr_pipeline
+        if pipeline is None:
+            pipeline = self._auto_connect_sdr()
+            if pipeline is None:
+                return False
+        from comms.telemetry.lora_sdr import LoraSdrDemod
+
+        params = lora_fields.LORA_SATELLITES[norad_alias.original_norad(norad)]
+        try:
+            rate = int(pipeline._device.sample_rate)  # type: ignore[attr-defined]
+            if rate < params.bandwidth:
+                self._set_error("⚠ " + _("The SDR sample rate is narrower than the LoRa signal."))
+                return False
+            demod = LoraSdrDemod(rate, params, parent=self)
+            demod.frame_found.connect(self._on_lora_frame)
+            demod.start()
+            self._lora_demod = demod  # held before subscribing so a failure is cleaned up
+            pipeline.subscribe(demod.push_samples)  # type: ignore[attr-defined]
+            self._lora_demod_pipeline = pipeline
+        except Exception:
+            logger.exception("LoRa: could not attach to the SDR pipeline")
+            self._stop_lora_live()
+            self._set_error("⚠ " + _("Could not start the LoRa demodulator."))
+            return False
+        self._lora_norad = norad
+        if self._decode_tabs_norad != norad:
+            self._rebuild_decode_tabs(norad)
+        self._lbl_status.setText(_("LoRa — listening (packets appear up to 20 s late)"))
+        self._lbl_status.setStyleSheet("color: #27ae60;")
+        return True
+
+    def _stop_lora_live(self) -> None:
+        """Detach and stop the live LoRa demodulator, if running."""
+        if self._lora_demod_pipeline is not None and self._lora_demod is not None:
+            with contextlib.suppress(Exception):
+                self._lora_demod_pipeline.unsubscribe(self._lora_demod.push_samples)
+        self._lora_demod_pipeline = None
+        if self._lora_demod is not None:
+            with contextlib.suppress(Exception):
+                self._lora_demod.frame_found.disconnect()
+            self._lora_demod.stop()
+            self._lora_demod = None
+
     def _on_lora_done(self, duration_s: float, elapsed_s: float, frames: int) -> None:
         self._finish_fast_decode()
         self._lbl_status.setText(
@@ -2586,12 +2640,21 @@ class TelemetryTab(QWidget):
     def _on_lora_frame(self, payload: bytes, seconds: float) -> None:
         """A packet with a valid CRC: show it, log it (kind "lora") and upload it if switched on."""
         norad = self._lora_norad
-        if norad is None or self._fast_job is None:
+        if norad is None:
             return
-        when = self._fast_start + datetime.timedelta(seconds=float(seconds))
+        if self._lora_demod is not None:
+            # "now" on the signal's clock (wall clock, or a played-back recording's) minus the
+            # input that arrived after the packet.
+            now, reliable = signal_time(self._sdr_pipeline)
+            start = now - datetime.timedelta(seconds=float(self._lora_demod.pushed_s))
+        elif self._fast_job is not None:
+            start = self._fast_start
+            reliable = self._fast_time_known
+        else:
+            return
+        when = start + datetime.timedelta(seconds=float(seconds))
         sat_name = self._satellite_name(norad) or "—"
         log_id = self._persist_lora_row(bytes(payload), norad, when)
-        reliable = self._fast_time_known
         row = _Ax25Row(raw=bytes(payload), when=when, reliable=reliable, norad=norad, log_id=log_id)
         self._append_lora_row(bytes(payload), norad, sat_name, when, log_id, row)
         # The CRC matched, so the bytes are exactly what the satellite sent: the SatNOGS DB
@@ -3966,7 +4029,11 @@ class TelemetryTab(QWidget):
             return  # managed by _on_gr_status
         if self._cw_tlm_norad is not None:
             return  # CW TLM is running; _start_cw_tlm() set the status
-        if self._hades_demod is not None or self._fast_job is not None:
+        if (
+            self._hades_demod is not None
+            or self._lora_demod is not None
+            or self._fast_job is not None
+        ):
             return  # HADES FSK is running; _start_hades() / the fast decode set the status
         if self._afsk_source == "direwolf" and self._engine.is_running:
             modem = self._engine.current_modem
@@ -3982,7 +4049,9 @@ class TelemetryTab(QWidget):
             # gr-satellites is SDR-only (no Rig + Sound Card path, unlike
             # Direwolf mode above), so its idle hint must not mention Rig.
             if self._current_mode() == _MODE_LORA:
-                self._lbl_status.setText(_("—  (open a recording with Decode IQ Recording)"))
+                self._lbl_status.setText(
+                    _("—  (connect SDR, then click ▶ Start, or use Decode IQ Recording)")
+                )
             elif self._current_mode() in (_MODE_GR, _MODE_HADES):
                 self._lbl_status.setText(_("—  (connect SDR, then click ▶ Start)"))
             elif self._current_mode() == _MODE_CW:

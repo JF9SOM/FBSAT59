@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import numpy as np
+import pytest
 
 from comms.telemetry import lora_fields, lora_phy
 
@@ -228,3 +229,23 @@ def test_kosar_other_packets_are_not_decoded() -> None:
     tab = lora_fields.type_tabs(67264)["KOSAR"]["fields"]
     names = {f["name"] for f in tab}  # type: ignore[union-attr]
     assert {"latitude", "bat_v_1_1", "quat_a_1", "ch_43d9_1"} <= names
+
+
+def test_live_demod_decodes_blocks_and_counts_input(qtbot) -> None:  # noqa: ANN001
+    from comms.telemetry.lora_sdr import LoraSdrDemod
+
+    params = lora_phy.LoraParams(31250, 8)
+    packet = _packet(b"hello live")  # 4 samples per chip: 125 kHz for a 31.25 kHz signal
+    iq = np.concatenate(
+        [np.zeros(125000, np.complex64), packet, np.zeros(125000 * 21, np.complex64)]
+    )
+    demod = LoraSdrDemod(125000, params)
+    got: list[tuple[bytes, float]] = []
+    demod.frame_found.connect(lambda p, s: got.append((bytes(p), s)))
+    demod.start()
+    for i in range(0, len(iq), 4096):
+        demod.push_samples(iq[i : i + 4096])
+    assert demod.pushed_s == pytest.approx(len(iq) / 125000)
+    qtbot.waitUntil(lambda: bool(got), timeout=60000)
+    demod.stop()
+    assert got[0][0] == b"hello live"

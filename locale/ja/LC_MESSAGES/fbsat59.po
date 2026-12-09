@@ -9182,12 +9182,6 @@ msgstr "無線信号"
 msgid "CPU / memory"
 msgstr "CPU・メモリ"
 
-msgid "Live LoRa reception is not supported yet: use Decode IQ Recording."
-msgstr "LoRa のライブ受信は未対応です。IQ録音デコードを使ってください。"
-
-msgid "—  (open a recording with Decode IQ Recording)"
-msgstr "—  （IQ録音デコードで録音を開いてください）"
-
 msgid "Packet number"
 msgstr "パケット番号"
 
@@ -9533,3 +9527,15 @@ msgstr "バッテリー電圧（ブロック {block}、{n}）"
 #: src/comms/telemetry/lora_fields.py
 msgid "Register block {block} value {n}"
 msgstr "レジスタブロック {block} の値 {n}"
+
+msgid "—  (connect SDR, then click ▶ Start, or use Decode IQ Recording)"
+msgstr "—  （SDRを接続して ▶ Start、またはIQ録音デコードを使ってください）"
+
+msgid "The SDR sample rate is narrower than the LoRa signal."
+msgstr "SDRのサンプルレートがLoRa信号の帯域より狭いです。"
+
+msgid "Could not start the LoRa demodulator."
+msgstr "LoRa復調器を起動できませんでした。"
+
+msgid "LoRa — listening (packets appear up to 20 s late)"
+msgstr "LoRa — 受信待機中（パケットは最大20秒遅れて表示されます）"

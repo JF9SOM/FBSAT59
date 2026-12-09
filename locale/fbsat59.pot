@@ -7636,12 +7636,6 @@ msgstr ""
 msgid "({shown}/{total} hex chars — rest omitted)"
 msgstr ""
 
-msgid "Live LoRa reception is not supported yet: use Decode IQ Recording."
-msgstr ""
-
-msgid "—  (open a recording with Decode IQ Recording)"
-msgstr ""
-
 msgid "Packet number"
 msgstr ""
 
@@ -7987,4 +7981,16 @@ msgstr ""
 
 #: src/comms/telemetry/lora_fields.py
 msgid "Register block {block} value {n}"
+msgstr ""
+
+msgid "—  (connect SDR, then click ▶ Start, or use Decode IQ Recording)"
+msgstr ""
+
+msgid "The SDR sample rate is narrower than the LoRa signal."
+msgstr ""
+
+msgid "Could not start the LoRa demodulator."
+msgstr ""
+
+msgid "LoRa — listening (packets appear up to 20 s late)"
 msgstr ""
