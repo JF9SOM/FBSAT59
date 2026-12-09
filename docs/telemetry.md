@@ -2181,3 +2181,6 @@ LoRa モードの ▶ Start は、SDR のパイプラインの生 I/Q を `LoraS
 - **回帰確認（GPD の実録音）**: CSTP-1.2 4 フレーム（従来と同じ）、NORBI 1 フレーム（同じ）、Kosar 1.5 の 2026-12-09 01:55Z 録音 43 フレーム（この録音の従来値は未記録）。
   処理時間は NORBI（SF10）の全体で約 186 秒。
 - 合成テスト: `test_packet_with_doppler_clock_drift_is_decoded`（修正前は失敗、修正後は成功）。
+- **Mule 4T の登録キーは元の番号 98425**（SatNOGS が 98425 → 67286 に書き換えた衛星。同梱データは `norad_alias.original_norad()` で引くため、
+  最初は 67286 で登録して LoRa コンボに出なかった）。`data/norad_alias.py` の組み込み表にも 67286 → 98425 を追加した。
+  新しい衛星を同梱データに足すときは、`satellites.former_norad_id` が入っていないか先に確認すること。

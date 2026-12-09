@@ -276,9 +276,14 @@ _MULE_FRAME = bytes.fromhex(
 )
 
 
+def test_mule_4t_is_listed_under_its_current_number() -> None:
+    xpdr = {"norad_cat_id": 67286, "mode": "LoRa"}
+    assert lora_fields.is_lora_transmitter(xpdr)
+
+
 def test_mule_4t_uses_the_norbi_radio_settings_and_layout() -> None:
-    assert lora_fields.LORA_SATELLITES[67286] == lora_phy.LoraParams(250000, 10, ldro=True)
-    assert 67286 in lora_fields.DECODED_NORADS
+    assert lora_fields.LORA_SATELLITES[98425] == lora_phy.LoraParams(250000, 10, ldro=True)
+    assert 98425 in lora_fields.DECODED_NORADS
     frame = lora_fields.telemetry_frame(_MULE_FRAME, 67286, "Mule 4T")
     assert frame is not None
     values = {f.name: (f.unit if f.is_string else f.scaled_value) for f in frame.fields}

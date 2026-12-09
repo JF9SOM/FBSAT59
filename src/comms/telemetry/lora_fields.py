@@ -43,7 +43,9 @@ POLYTECH_UNIVERSE_3 = 57191
 CSTP_1_2 = 57186
 KOSAR_1_5 = 67264
 NORBI = 46494
-MULE_4T = 67286  # the same NORBY bus: same radio settings and frame layout
+# Mule 4T (NORAD 67286, renumbered from 98425: the bundled data is keyed by the original
+# number, see data.norad_alias). The same NORBY bus: same radio settings and frame layout.
+MULE_4T = 98425
 _NORBY_BUS = frozenset({NORBI, MULE_4T})
 KOSAR_MAGIC = b"TINYGS\xf2"
 # Satellites whose status beacon has the layout below (both verified on real receptions).

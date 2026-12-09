@@ -21,6 +21,7 @@ _BUILT_IN: dict[int, int] = {
     101098: 98207,  # ERMINAZ-2U
     101102: 98206,  # HADES-L
     100954: 99299,  # SPRITE
+    67286: 98425,  # Mule 4T
 }
 
 _former: dict[int, int] = dict(_BUILT_IN)
