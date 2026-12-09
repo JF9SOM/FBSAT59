@@ -21,6 +21,11 @@ _PREAMBLE_WINDOWS = 5
 _DETECT_THRESHOLD = 5.0  # noise alone stays below about 4
 _CHUNK_S = 20.0
 _OVERLAP_S = 3.0
+# Timing (quarter chips) and carrier (bins) corrections tried around the preamble estimate, the
+# nearest first. The wide range matters at 250 kHz / SF10 (NORBI), where the same packet
+# decoded or not depending on where the 20 s chunk began.
+_TIMING_STEPS = tuple(sorted(range(-8, 9), key=abs))
+_CARRIER_STEPS = (0.0, -0.125, 0.125, -0.25, 0.25, -0.375, 0.375, -0.5, 0.5)
 _MAX_SYMBOLS = 550  # the longest SF8 packet (255 bytes, 4/8) and its preamble
 
 
@@ -263,11 +268,11 @@ def _demodulate(
             continue
         boundary = int(round((p0 + n - (u - cfo) % n) * os_))
         span = segment[: (p0 + _MAX_SYMBOLS * n) * os_]
-        for dt in (0, -1, 1, -2, 2, -3, 3, -4, 4):
+        for dt in _TIMING_STEPS:
             offset = boundary + dt
             sub = span[offset % os_ :: os_]
             start = offset // os_
-            for df in (0.0, -0.25, 0.25, -0.5, 0.5):
+            for df in _CARRIER_STEPS:
                 rotation = np.exp(-2j * np.pi * (cfo + df) / n * np.arange(len(sub)))
                 signal = sub * rotation.astype(np.complex64)
                 lo = max(0, (p0 - start) // n - 2)
