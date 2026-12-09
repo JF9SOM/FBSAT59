@@ -130,7 +130,7 @@ def type_tabs(norad: int | None = None) -> dict[str, dict[str, object]]:
     if norad is not None and norad_alias.original_norad(norad) in _NORBY_BUS:
         return {
             _NORBI_ID: {
-                "label": _("NORBI telemetry"),
+                "label": _norby_label(norad),
                 "fields": [{"name": name, "label": label} for name, label, *_rest in _norbi_spec()],
             }
         }
@@ -156,6 +156,13 @@ _NORBI_ID = "NORBI"
 _NORBI_LENGTH = 143
 _NORBI_HEADER = 15  # length, two addresses, transaction number, reserved, message type
 _NORBI_MARK = bytes.fromhex("f10f")
+
+
+def _norby_label(norad: int) -> str:
+    """The sub-tab title: the satellite's own name, as the layout is shared by the NORBY bus."""
+    if norad_alias.original_norad(norad) == MULE_4T:
+        return _("Mule 4T telemetry")
+    return _("NORBI telemetry")
 
 
 def _norbi_spec() -> list[tuple[str, str, str, int, str]]:
@@ -241,7 +248,7 @@ def _norbi_frame(payload: bytes, norad: int, satellite_name: str) -> TelemetryFr
         raw_hex=payload.hex(),
         fields=fields,
         telemetry_id=_NORBI_ID,
-        telemetry_label=_("NORBI telemetry"),
+        telemetry_label=_norby_label(norad),
     )
 
 

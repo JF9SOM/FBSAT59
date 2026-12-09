@@ -7994,3 +7994,6 @@ msgstr ""
 
 msgid "LoRa — listening (packets appear up to 20 s late)"
 msgstr ""
+
+msgid "Mule 4T telemetry"
+msgstr ""

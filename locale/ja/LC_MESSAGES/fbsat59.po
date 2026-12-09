@@ -9539,3 +9539,6 @@ msgstr "LoRa復調器を起動できませんでした。"
 
 msgid "LoRa — listening (packets appear up to 20 s late)"
 msgstr "LoRa — 受信待機中（パケットは最大20秒遅れて表示されます）"
+
+msgid "Mule 4T telemetry"
+msgstr "Mule 4T テレメトリー"

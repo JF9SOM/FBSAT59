@@ -288,3 +288,12 @@ def test_mule_4t_uses_the_norbi_radio_settings_and_layout() -> None:
     assert frame is not None
     values = {f.name: (f.unit if f.is_string else f.scaled_value) for f in frame.fields}
     assert values["brk_title"] == "BRK MW VER:12_01M"
+
+
+def test_mule_4t_fields_carry_its_own_title() -> None:
+    frame = lora_fields.telemetry_frame(_MULE_FRAME, 67286, "Mule 4T")
+    assert frame is not None
+    assert frame.telemetry_label == "Mule 4T telemetry"
+    assert next(iter(lora_fields.type_tabs(67286).values()))["label"] == "Mule 4T telemetry"
+    norbi = lora_fields.telemetry_frame(_NORBI_FRAME, 46494, "NORBI")
+    assert norbi is not None and norbi.telemetry_label == "NORBI telemetry"
