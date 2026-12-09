@@ -22,7 +22,7 @@ def _chirp(n: int, os_: int, symbol: int, down: bool = False) -> np.ndarray:
     return np.conj(wave) if down else wave
 
 
-def _symbols(payload: bytes, sf: int, cr: int) -> list[int]:
+def _symbols(payload: bytes, sf: int, cr: int, ldro: bool = False) -> list[int]:
     """Transmitter side of the bit chain: payload -> chirp shifts."""
     n0, n1, n2 = len(payload) >> 4, len(payload) & 15, cr << 1 | 1
     chk = lora_phy.header_checksum(n0, n1, n2)
@@ -49,18 +49,21 @@ def _symbols(payload: bytes, sf: int, cr: int) -> list[int]:
         return out
 
     out = block(nibbles[: sf - 2], 4, True)
-    for a in range(sf - 2, len(nibbles), sf):
-        out += block(nibbles[a : a + sf], cr, False)
+    step = sf - 2 if ldro else sf
+    for a in range(sf - 2, len(nibbles), step):
+        out += block(nibbles[a : a + step], cr, ldro)
     return out
 
 
-def _packet(payload: bytes, sf: int = 8, os_: int = 4, cr: int = 1) -> np.ndarray:
+def _packet(
+    payload: bytes, sf: int = 8, os_: int = 4, cr: int = 1, ldro: bool = False
+) -> np.ndarray:
     n = 1 << sf
     parts = [_chirp(n, os_, 0) for _ in range(8)]
     parts += [_chirp(n, os_, 8), _chirp(n, os_, 16)]  # sync word 0x12
     parts += [_chirp(n, os_, 0, down=True)] * 2
     parts.append(_chirp(n, os_, 0, down=True)[: n * os_ // 4])
-    parts += [_chirp(n, os_, s) for s in _symbols(payload, sf, cr)]
+    parts += [_chirp(n, os_, s) for s in _symbols(payload, sf, cr, ldro)]
     return np.concatenate(parts)
 
 
@@ -138,3 +141,47 @@ def test_burst_is_located_with_its_length() -> None:
     assert len(bursts) == 1
     assert abs(bursts[0].seconds - start / rate) < 0.03
     assert abs(bursts[0].duration_s - len(signal) / rate) < 0.06
+
+
+# A real NORBI frame (CRC matched), received 2026-12-09 at 382.58 s of a GPD recording.
+_NORBI_FRAME = bytes.fromhex(
+    "8effffffff0a0601c9de4f00000000f10f0000125e8e07c8c742524b204d57205645523a3035615f30310000"
+    "000000140100cd0b00000002180008cd0a93fb59050000000000000000000000000000000000000000000000"
+    "2a002300f9fffcff0000000000000f04040f0f0f0f0f0f000000b76c926000fd360200000c00006dffd405d0"
+    "040d0d0a00201073207520"
+)
+
+
+def test_low_data_rate_payload_is_decoded() -> None:
+    rate = 250_000
+    payload = bytes(range(40, 100))
+    signal = _packet(payload, ldro=True)
+    rng = np.random.default_rng(3)
+    x = (rng.standard_normal(2 * rate) + 1j * rng.standard_normal(2 * rate)) * np.sqrt(0.5)
+    x[50_000 : 50_000 + len(signal)] += 0.8 * signal
+
+    def decode(params: lora_phy.LoraParams) -> list[bytes]:
+        return [
+            f.payload
+            for found, _used in lora_phy.decode_stream([x.astype(np.complex64)], rate, params)
+            for f in found
+        ]
+
+    assert decode(lora_phy.LoraParams(62500, 8, ldro=True)) == [payload]
+    assert decode(lora_phy.LoraParams(62500, 8)) == []
+
+
+def test_norbi_is_registered_and_its_frame_is_decoded() -> None:
+    params = lora_fields.LORA_SATELLITES[46494]
+    assert (params.bandwidth, params.sf, params.ldro) == (250000, 10, True)
+    frame = lora_fields.telemetry_frame(_NORBI_FRAME, 46494, "NORBI")
+    assert frame is not None
+    assert frame.telemetry_id == "NORBI"
+    values = {f.name: (f.unit if f.is_string else f.scaled_value) for f in frame.fields}
+    assert values["frame_no"] == 24082
+    assert values["brk_title"] == "BRK MW VER:05a_01"
+    assert values["brk_temp"] == 24
+    assert values["brk_restarts"] == 3021
+    assert len(frame.fields) == len(lora_fields.type_tabs(46494)["NORBI"]["fields"])  # type: ignore[arg-type]
+    assert lora_fields.telemetry_frame(_NORBI_FRAME[:-1], 46494) is None
+    assert lora_fields.telemetry_frame(_NORBI_FRAME, 57191) is None

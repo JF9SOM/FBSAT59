@@ -76,7 +76,7 @@ Open Communications > SSTV / SSDV, choose SSDV (AX.25) and pick ARICA-2. The fir
 
 ### LoRa telemetry
 
-The **LoRa** mode of Communications > Telemetry decodes LoRa packets from IQ recordings (files only for now: use "📂 Decode IQ Recording…"). It lists Polytech Universe-3, -4 and -5 and CSTP-1.2 (62.5 kHz, SF8) and Kosar 1.5 (125 kHz, SF8); Universe-3, CSTP-1.2 and Kosar 1.5 have been verified on real receptions. Only packets with a valid CRC are shown, named fields are shown for the Universe-3 and CSTP-1.2 status beacons only (Kosar 1.5 packets are shown as bytes, readable text in the ASCII View), and nothing is sent to SatNOGS. To see where the packets are in a recording, choose the **LoRa** mode in the Pass Overview window (opened from SDR Control "Open…"): detected bursts are boxed in red, and clicking a box plays from there.
+The **LoRa** mode of Communications > Telemetry decodes LoRa packets from IQ recordings (files only for now: use "📂 Decode IQ Recording…"). It lists Polytech Universe-3, -4 and -5 and CSTP-1.2 (62.5 kHz, SF8), Kosar 1.5 (125 kHz, SF8) and NORBI (250 kHz, SF10); Universe-3, CSTP-1.2, Kosar 1.5 and NORBI have been verified on real receptions. Only packets with a valid CRC are shown, named fields are shown for the Universe-3 and CSTP-1.2 status beacons and NORBI frames only (Kosar 1.5 packets are shown as bytes, readable text in the ASCII View), and nothing is sent to SatNOGS. To see where the packets are in a recording, choose the **LoRa** mode in the Pass Overview window (opened from SDR Control "Open…"): detected bursts are boxed in red, and clicking a box plays from there.
 
 ## 6. Autotrack/Record
 

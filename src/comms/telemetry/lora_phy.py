@@ -4,7 +4,8 @@ Chain: channel filter -> dechirp preamble search -> CFO / timing from the preamb
 SFD -> FFT demodulation -> Gray demapping -> diagonal deinterleaver -> Hamming (soft) ->
 explicit header -> dewhitening -> payload CRC. Only frames whose payload CRC matches are
 reported. Verified on a real Polytech Universe-3 recording (62.5 kHz, SF8, 2026-12-08);
-the low data rate optimisation (symbols longer than 16 ms) is not implemented.
+the low data rate optimisation is only used for the payload when the satellite's
+parameters say so (NORBI, verified on a real 2026-12-09 recording).
 """
 
 from __future__ import annotations
@@ -28,6 +29,9 @@ class LoraParams(NamedTuple):
 
     bandwidth: int  # Hz
     sf: int  # spreading factor, 7..12
+    # Low data rate optimisation for the payload (the header always has it). The standard
+    # switches it on for symbols over 16 ms, but NORBI uses it at 4 ms (SF10, 250 kHz).
+    ldro: bool = False
 
 
 class LoraFrame(NamedTuple):
@@ -190,7 +194,7 @@ class _Symbols:
         return np.abs(np.fft.fft(block * self._reference, axis=1))
 
 
-def _decode_symbols(symbols: _Symbols, sf: int) -> tuple[bytes, int] | None:
+def _decode_symbols(symbols: _Symbols, sf: int, ldro: bool = False) -> tuple[bytes, int] | None:
     """(payload, coding rate) if the header and the payload CRC are valid."""
     head = symbols.take(0, 8)
     if head is None:
@@ -209,7 +213,7 @@ def _decode_symbols(symbols: _Symbols, sf: int) -> tuple[bytes, int] | None:
         mags = symbols.take(position, cr + 4)
         if mags is None:
             return None
-        data += _decode_block(mags, sf, cr, False)
+        data += _decode_block(mags, sf, cr, ldro)
         position += cr + 4
     raw = bytes(data[2 * i] | data[2 * i + 1] << 4 for i in range(length + 2))
     payload = bytes(b ^ w for b, w in zip(raw[:length], whitening(length), strict=True))
@@ -283,7 +287,9 @@ def _demodulate(
                     continue
                 k = max(scores)[1]
                 data_start = start + k * n + 6 * n + n // 4
-                result = _decode_symbols(_Symbols(signal, data_start, n, down), params.sf)
+                result = _decode_symbols(
+                    _Symbols(signal, data_start, n, down), params.sf, params.ldro
+                )
                 if result is not None:
                     payload, cr = result
                     cfo_hz = (cfo + df) * params.bandwidth / n

@@ -6,6 +6,13 @@ raw bytes next to the values TinyGS parsed (2026-12-07 packet), and applied to o
 the second time stamp and shown as bytes only. CSTP-1.2 sends the same beacon (2026-12-08).
 Kosar 1.5 frames start with "TINYGS" and their layout is unknown: they are
 shown as bytes (and in the ASCII View).
+
+NORBI (NORBY, Novosibirsk State University) sends 143-byte frames once a minute in LoRa
+250 kHz / SF10 / 4/5 with the low data rate optimisation on the payload (the optimisation
+was found by matching a recording with the public frames of DK3WN, 2026-12-09). The layout
+is the Kaitai definition published by the operator (norby-specs, also proposed to SatNOGS
+as norbi.ksy). Its units table is not available, so only temperatures and the RSSI / SNR
+carry a unit; the other values are shown as raw numbers.
 """
 
 from __future__ import annotations
@@ -21,6 +28,7 @@ from i18n import _
 POLYTECH_UNIVERSE_3 = 57191
 CSTP_1_2 = 57186
 KOSAR_1_5 = 67264
+NORBI = 46494
 # Satellites whose status beacon has the layout below (both verified on real receptions).
 STATUS_BEACON_NORADS = frozenset({POLYTECH_UNIVERSE_3, CSTP_1_2})
 
@@ -31,7 +39,10 @@ LORA_SATELLITES: dict[int, LoraParams] = {
     61745: LoraParams(62500, 8),  # Polytech Universe-5
     CSTP_1_2: LoraParams(62500, 8),
     KOSAR_1_5: LoraParams(125000, 8),
+    NORBI: LoraParams(250000, 10, ldro=True),
 }
+# Satellites the tab can show decoded fields for.
+DECODED_NORADS = STATUS_BEACON_NORADS | {NORBI}
 
 # The packets carry no readable callsign, so it is a registered value; only the ones
 # found in public lists are filled in.
@@ -87,8 +98,15 @@ def _labels() -> list[tuple[str, str]]:
     ]
 
 
-def type_tabs() -> dict[str, dict[str, object]]:
-    """The "Decoded Fields" sub-tab skeleton."""
+def type_tabs(norad: int | None = None) -> dict[str, dict[str, object]]:
+    """The "Decoded Fields" sub-tab skeleton (of NORBI, or else of the status beacon)."""
+    if norad is not None and norad_alias.original_norad(norad) == NORBI:
+        return {
+            _NORBI_ID: {
+                "label": _("NORBI telemetry"),
+                "fields": [{"name": name, "label": label} for name, label, *_rest in _norbi_spec()],
+            }
+        }
     return {
         _STATUS_ID: {
             "label": _("Status beacon"),
@@ -107,9 +125,104 @@ def _is_status_beacon(payload: bytes) -> bool:
     return abs(second - first) < 86400
 
 
+_NORBI_ID = "NORBI"
+_NORBI_LENGTH = 143
+_NORBI_HEADER = 15  # length, two addresses, transaction number, reserved, message type
+_NORBI_MARK = bytes.fromhex("f10f")
+
+
+def _norbi_spec() -> list[tuple[str, str, str, int, str]]:
+    """(name, label, kind, size, unit) of the NORBI frame after its header, in order.
+
+    kind: "u" / "s" little-endian integer, "text" (windows-1251) or "hex" (a state word).
+    """
+    return [
+        ("frame_id", _("Frame identifier"), "u", 2, ""),
+        ("frame_no", _("Frame number"), "u", 2, ""),
+        ("frame_time", _("Frame generation time (raw)"), "u", 4, ""),
+        ("brk_title", _("Radio module title"), "text", 24, ""),
+        ("brk_no", _("Active radio module"), "u", 1, ""),
+        ("brk_restarts", _("Radio restarts"), "u", 4, ""),
+        ("brk_mode", _("Radio mode"), "u", 1, ""),
+        ("brk_power", _("Radio transmit power"), "s", 1, ""),
+        ("brk_temp", _("Radio temperature"), "s", 1, "°C"),
+        ("brk_state", _("Radio module state"), "hex", 2, ""),
+        ("brk_amp", _("Amplifier voltage offset"), "u", 2, ""),
+        ("brk_rssi", _("Last received packet RSSI"), "s", 1, "dBm"),
+        ("brk_snr", _("Last received packet SNR"), "s", 1, "dB"),
+        ("brk_archive", _("Archive record pointer"), "u", 2, ""),
+        ("brk_snr_inactive", _("Last packet SNR (inactive radio)"), "s", 1, "dB"),
+        ("ms_state", _("Mission module state"), "hex", 2, ""),
+        ("ms_payload_state", _("Payload state"), "hex", 2, ""),
+        ("ms_temp", _("Mission module temperature"), "s", 1, "°C"),
+        ("ms_payload_power", _("Payload power state"), "u", 1, ""),
+        ("sop_altitude", _("GLONASS altitude (raw)"), "s", 4, ""),
+        ("sop_latitude", _("GLONASS latitude (raw)"), "s", 4, ""),
+        ("sop_longitude", _("GLONASS longitude (raw)"), "s", 4, ""),
+        ("sop_time", _("GLONASS date and time (raw)"), "u", 4, ""),
+        ("sop_magnetic", _("Magnetic induction module"), "u", 2, ""),
+        ("sop_gyro", _("Angular velocity vector"), "hex", 6, ""),
+        ("sop_angle1", _("Angle (priority 1)"), "u", 2, ""),
+        ("sop_angle2", _("Angle (priority 2)"), "u", 2, ""),
+        ("sop_temp1", _("Median temperature 1"), "s", 1, "°C"),
+        ("sop_temp6", _("Median temperature 6"), "s", 1, "°C"),
+        ("sop_board_temp", _("Orientation board temperature"), "s", 1, "°C"),
+        ("sop_state", _("Orientation state"), "hex", 2, ""),
+        ("sop_state_dsg", _("Orientation DSG state"), "hex", 6, ""),
+        ("sop_orientation", _("Orientation number"), "u", 1, ""),
+        ("ses_panel_pos", _("Solar panel X+ temperature"), "s", 1, "°C"),
+        ("ses_panel_neg", _("Solar panel X- temperature"), "s", 1, "°C"),
+        ("ses_panels_state", _("Solar panels state"), "hex", 5, ""),
+        ("ses_charge", _("Battery charge level"), "u", 2, ""),
+        ("ses_battery_state", _("Battery state"), "hex", 3, ""),
+        ("ses_keys_state", _("Charging keys state"), "hex", 2, ""),
+        ("ses_line_state", _("Power line state"), "u", 1, ""),
+        ("ses_charging_power", _("Total charging power"), "s", 2, ""),
+        ("ses_generated_power", _("Total generated power"), "u", 2, ""),
+        ("ses_load_power", _("Total power load"), "u", 2, ""),
+        ("ses_pmm_temp", _("Power module PMM temperature"), "s", 1, "°C"),
+        ("ses_pam_temp", _("Power module PAM temperature"), "s", 1, "°C"),
+        ("ses_pdm_temp", _("Power module PDM temperature"), "s", 1, "°C"),
+        ("ses_state", _("Power system module state"), "hex", 5, ""),
+        ("crc16", _("Frame CRC"), "hex", 2, ""),
+    ]
+
+
+def _norbi_frame(payload: bytes, norad: int, satellite_name: str) -> TelemetryFrame | None:
+    """Decoded fields of a NORBI frame, or None if it is not one."""
+    if len(payload) != _NORBI_LENGTH or payload[0] != _NORBI_LENGTH - 1:
+        return None
+    if payload[_NORBI_HEADER : _NORBI_HEADER + 2] != _NORBI_MARK:
+        return None
+    fields = []
+    offset = _NORBI_HEADER + len(_NORBI_MARK)
+    for name, label, kind, size, unit in _norbi_spec():
+        raw = payload[offset : offset + size]
+        offset += size
+        if kind == "text":
+            text = raw.split(b"\0", 1)[0].decode("cp1251", "replace")
+            fields.append(TelemetryField(name, label, 0, 0.0, text, is_string=True))
+        elif kind == "hex":
+            fields.append(TelemetryField(name, label, 0, 0.0, raw.hex(), is_string=True))
+        else:
+            number = int.from_bytes(raw, "little", signed=kind == "s")
+            fields.append(TelemetryField(name, label, number, float(number), unit, is_integer=True))
+    return TelemetryFrame(
+        norad=norad,
+        callsign=callsign(norad),
+        satellite_name=satellite_name,
+        raw_hex=payload.hex(),
+        fields=fields,
+        telemetry_id=_NORBI_ID,
+        telemetry_label=_("NORBI telemetry"),
+    )
+
+
 def telemetry_frame(payload: bytes, norad: int, satellite_name: str = "") -> TelemetryFrame | None:
-    """Decoded fields of a status beacon, or None for anything else."""
+    """Decoded fields of a status beacon or a NORBI frame, or None for anything else."""
     bundled = norad_alias.original_norad(norad)
+    if bundled == NORBI:
+        return _norbi_frame(payload, norad, satellite_name)
     if bundled not in STATUS_BEACON_NORADS:
         return None
     if not _is_status_beacon(payload):

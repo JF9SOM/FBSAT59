@@ -7736,3 +7736,199 @@ msgid "%(n)d LoRa burst found"
 msgid_plural "%(n)d LoRa bursts found"
 msgstr[0] ""
 msgstr[1] ""
+
+#: src/comms/telemetry/lora_fields.py
+msgid "NORBI telemetry"
+msgstr ""
+
+#: src/comms/telemetry/lora_fields.py
+msgid "Frame identifier"
+msgstr ""
+
+#: src/comms/telemetry/lora_fields.py
+msgid "Frame number"
+msgstr ""
+
+#: src/comms/telemetry/lora_fields.py
+msgid "Frame generation time (raw)"
+msgstr ""
+
+#: src/comms/telemetry/lora_fields.py
+msgid "Radio module title"
+msgstr ""
+
+#: src/comms/telemetry/lora_fields.py
+msgid "Active radio module"
+msgstr ""
+
+#: src/comms/telemetry/lora_fields.py
+msgid "Radio restarts"
+msgstr ""
+
+#: src/comms/telemetry/lora_fields.py
+msgid "Radio mode"
+msgstr ""
+
+#: src/comms/telemetry/lora_fields.py
+msgid "Radio transmit power"
+msgstr ""
+
+#: src/comms/telemetry/lora_fields.py
+msgid "Radio temperature"
+msgstr ""
+
+#: src/comms/telemetry/lora_fields.py
+msgid "Radio module state"
+msgstr ""
+
+#: src/comms/telemetry/lora_fields.py
+msgid "Amplifier voltage offset"
+msgstr ""
+
+#: src/comms/telemetry/lora_fields.py
+msgid "Last received packet RSSI"
+msgstr ""
+
+#: src/comms/telemetry/lora_fields.py
+msgid "Last received packet SNR"
+msgstr ""
+
+#: src/comms/telemetry/lora_fields.py
+msgid "Archive record pointer"
+msgstr ""
+
+#: src/comms/telemetry/lora_fields.py
+msgid "Last packet SNR (inactive radio)"
+msgstr ""
+
+#: src/comms/telemetry/lora_fields.py
+msgid "Mission module state"
+msgstr ""
+
+#: src/comms/telemetry/lora_fields.py
+msgid "Payload state"
+msgstr ""
+
+#: src/comms/telemetry/lora_fields.py
+msgid "Mission module temperature"
+msgstr ""
+
+#: src/comms/telemetry/lora_fields.py
+msgid "Payload power state"
+msgstr ""
+
+#: src/comms/telemetry/lora_fields.py
+msgid "GLONASS altitude (raw)"
+msgstr ""
+
+#: src/comms/telemetry/lora_fields.py
+msgid "GLONASS latitude (raw)"
+msgstr ""
+
+#: src/comms/telemetry/lora_fields.py
+msgid "GLONASS longitude (raw)"
+msgstr ""
+
+#: src/comms/telemetry/lora_fields.py
+msgid "GLONASS date and time (raw)"
+msgstr ""
+
+#: src/comms/telemetry/lora_fields.py
+msgid "Magnetic induction module"
+msgstr ""
+
+#: src/comms/telemetry/lora_fields.py
+msgid "Angular velocity vector"
+msgstr ""
+
+#: src/comms/telemetry/lora_fields.py
+msgid "Angle (priority 1)"
+msgstr ""
+
+#: src/comms/telemetry/lora_fields.py
+msgid "Angle (priority 2)"
+msgstr ""
+
+#: src/comms/telemetry/lora_fields.py
+msgid "Median temperature 1"
+msgstr ""
+
+#: src/comms/telemetry/lora_fields.py
+msgid "Median temperature 6"
+msgstr ""
+
+#: src/comms/telemetry/lora_fields.py
+msgid "Orientation board temperature"
+msgstr ""
+
+#: src/comms/telemetry/lora_fields.py
+msgid "Orientation state"
+msgstr ""
+
+#: src/comms/telemetry/lora_fields.py
+msgid "Orientation DSG state"
+msgstr ""
+
+#: src/comms/telemetry/lora_fields.py
+msgid "Orientation number"
+msgstr ""
+
+#: src/comms/telemetry/lora_fields.py
+msgid "Solar panel X+ temperature"
+msgstr ""
+
+#: src/comms/telemetry/lora_fields.py
+msgid "Solar panel X- temperature"
+msgstr ""
+
+#: src/comms/telemetry/lora_fields.py
+msgid "Solar panels state"
+msgstr ""
+
+#: src/comms/telemetry/lora_fields.py
+msgid "Battery charge level"
+msgstr ""
+
+#: src/comms/telemetry/lora_fields.py
+msgid "Battery state"
+msgstr ""
+
+#: src/comms/telemetry/lora_fields.py
+msgid "Charging keys state"
+msgstr ""
+
+#: src/comms/telemetry/lora_fields.py
+msgid "Power line state"
+msgstr ""
+
+#: src/comms/telemetry/lora_fields.py
+msgid "Total charging power"
+msgstr ""
+
+#: src/comms/telemetry/lora_fields.py
+msgid "Total generated power"
+msgstr ""
+
+#: src/comms/telemetry/lora_fields.py
+msgid "Total power load"
+msgstr ""
+
+#: src/comms/telemetry/lora_fields.py
+msgid "Power module PMM temperature"
+msgstr ""
+
+#: src/comms/telemetry/lora_fields.py
+msgid "Power module PAM temperature"
+msgstr ""
+
+#: src/comms/telemetry/lora_fields.py
+msgid "Power module PDM temperature"
+msgstr ""
+
+#: src/comms/telemetry/lora_fields.py
+msgid "Power system module state"
+msgstr ""
+
+#: src/comms/telemetry/lora_fields.py
+msgid "Frame CRC"
+msgstr ""

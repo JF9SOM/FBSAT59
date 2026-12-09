@@ -9281,3 +9281,199 @@ msgstr "LoRaバースト %(t).1f 秒、長さ %(d).2f 秒（SF%(sf)d、%(bw)g kH
 msgid "%(n)d LoRa burst found"
 msgid_plural "%(n)d LoRa bursts found"
 msgstr[0] "LoRaバースト %(n)d 件を検出"
+
+#: src/comms/telemetry/lora_fields.py
+msgid "NORBI telemetry"
+msgstr "NORBI テレメトリー"
+
+#: src/comms/telemetry/lora_fields.py
+msgid "Frame identifier"
+msgstr "フレーム識別子"
+
+#: src/comms/telemetry/lora_fields.py
+msgid "Frame number"
+msgstr "フレーム番号"
+
+#: src/comms/telemetry/lora_fields.py
+msgid "Frame generation time (raw)"
+msgstr "フレーム生成時刻（生の値）"
+
+#: src/comms/telemetry/lora_fields.py
+msgid "Radio module title"
+msgstr "無線モジュール名"
+
+#: src/comms/telemetry/lora_fields.py
+msgid "Active radio module"
+msgstr "稼働中の無線モジュール"
+
+#: src/comms/telemetry/lora_fields.py
+msgid "Radio restarts"
+msgstr "無線の再起動回数"
+
+#: src/comms/telemetry/lora_fields.py
+msgid "Radio mode"
+msgstr "無線モード"
+
+#: src/comms/telemetry/lora_fields.py
+msgid "Radio transmit power"
+msgstr "無線の送信電力"
+
+#: src/comms/telemetry/lora_fields.py
+msgid "Radio temperature"
+msgstr "無線の温度"
+
+#: src/comms/telemetry/lora_fields.py
+msgid "Radio module state"
+msgstr "無線モジュールの状態"
+
+#: src/comms/telemetry/lora_fields.py
+msgid "Amplifier voltage offset"
+msgstr "増幅器の電圧オフセット"
+
+#: src/comms/telemetry/lora_fields.py
+msgid "Last received packet RSSI"
+msgstr "最後に受信したパケットの RSSI"
+
+#: src/comms/telemetry/lora_fields.py
+msgid "Last received packet SNR"
+msgstr "最後に受信したパケットの SNR"
+
+#: src/comms/telemetry/lora_fields.py
+msgid "Archive record pointer"
+msgstr "アーカイブ記録位置"
+
+#: src/comms/telemetry/lora_fields.py
+msgid "Last packet SNR (inactive radio)"
+msgstr "最後のパケットの SNR（待機側の無線）"
+
+#: src/comms/telemetry/lora_fields.py
+msgid "Mission module state"
+msgstr "ミッションモジュールの状態"
+
+#: src/comms/telemetry/lora_fields.py
+msgid "Payload state"
+msgstr "ペイロードの状態"
+
+#: src/comms/telemetry/lora_fields.py
+msgid "Mission module temperature"
+msgstr "ミッションモジュールの温度"
+
+#: src/comms/telemetry/lora_fields.py
+msgid "Payload power state"
+msgstr "ペイロード電源の状態"
+
+#: src/comms/telemetry/lora_fields.py
+msgid "GLONASS altitude (raw)"
+msgstr "GLONASS 高度（生の値）"
+
+#: src/comms/telemetry/lora_fields.py
+msgid "GLONASS latitude (raw)"
+msgstr "GLONASS 緯度（生の値）"
+
+#: src/comms/telemetry/lora_fields.py
+msgid "GLONASS longitude (raw)"
+msgstr "GLONASS 経度（生の値）"
+
+#: src/comms/telemetry/lora_fields.py
+msgid "GLONASS date and time (raw)"
+msgstr "GLONASS 日時（生の値）"
+
+#: src/comms/telemetry/lora_fields.py
+msgid "Magnetic induction module"
+msgstr "磁気誘導モジュール"
+
+#: src/comms/telemetry/lora_fields.py
+msgid "Angular velocity vector"
+msgstr "角速度ベクトル"
+
+#: src/comms/telemetry/lora_fields.py
+msgid "Angle (priority 1)"
+msgstr "角度（優先度 1）"
+
+#: src/comms/telemetry/lora_fields.py
+msgid "Angle (priority 2)"
+msgstr "角度（優先度 2）"
+
+#: src/comms/telemetry/lora_fields.py
+msgid "Median temperature 1"
+msgstr "温度の中央値 1"
+
+#: src/comms/telemetry/lora_fields.py
+msgid "Median temperature 6"
+msgstr "温度の中央値 6"
+
+#: src/comms/telemetry/lora_fields.py
+msgid "Orientation board temperature"
+msgstr "姿勢系ボードの温度"
+
+#: src/comms/telemetry/lora_fields.py
+msgid "Orientation state"
+msgstr "姿勢系の状態"
+
+#: src/comms/telemetry/lora_fields.py
+msgid "Orientation DSG state"
+msgstr "姿勢系 DSG の状態"
+
+#: src/comms/telemetry/lora_fields.py
+msgid "Orientation number"
+msgstr "姿勢番号"
+
+#: src/comms/telemetry/lora_fields.py
+msgid "Solar panel X+ temperature"
+msgstr "太陽電池パネル X+ の温度"
+
+#: src/comms/telemetry/lora_fields.py
+msgid "Solar panel X- temperature"
+msgstr "太陽電池パネル X- の温度"
+
+#: src/comms/telemetry/lora_fields.py
+msgid "Solar panels state"
+msgstr "太陽電池パネルの状態"
+
+#: src/comms/telemetry/lora_fields.py
+msgid "Battery charge level"
+msgstr "バッテリー充電レベル"
+
+#: src/comms/telemetry/lora_fields.py
+msgid "Battery state"
+msgstr "バッテリーの状態"
+
+#: src/comms/telemetry/lora_fields.py
+msgid "Charging keys state"
+msgstr "充電スイッチの状態"
+
+#: src/comms/telemetry/lora_fields.py
+msgid "Power line state"
+msgstr "電源ラインの状態"
+
+#: src/comms/telemetry/lora_fields.py
+msgid "Total charging power"
+msgstr "充電電力の合計"
+
+#: src/comms/telemetry/lora_fields.py
+msgid "Total generated power"
+msgstr "発電電力の合計"
+
+#: src/comms/telemetry/lora_fields.py
+msgid "Total power load"
+msgstr "負荷電力の合計"
+
+#: src/comms/telemetry/lora_fields.py
+msgid "Power module PMM temperature"
+msgstr "電源モジュール PMM の温度"
+
+#: src/comms/telemetry/lora_fields.py
+msgid "Power module PAM temperature"
+msgstr "電源モジュール PAM の温度"
+
+#: src/comms/telemetry/lora_fields.py
+msgid "Power module PDM temperature"
+msgstr "電源モジュール PDM の温度"
+
+#: src/comms/telemetry/lora_fields.py
+msgid "Power system module state"
+msgstr "電源系モジュールの状態"
+
+#: src/comms/telemetry/lora_fields.py
+msgid "Frame CRC"
+msgstr "フレーム CRC"
