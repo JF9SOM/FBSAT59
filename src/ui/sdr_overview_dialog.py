@@ -62,6 +62,33 @@ def _fmt_time(seconds: float) -> str:
     return f"{s // 60}:{s % 60:02d}"
 
 
+_LABEL_H = 14
+
+
+def layout_time_labels(
+    labels: list[tuple[int, str]], x0: int, column_width: int, columns: int
+) -> list[tuple[int, int, str]]:
+    """Places for the burst time labels so that no two overlap: (x, centre y, text).
+
+    *labels* are (centre y, text). They all start right of the boxes at *x0*; one that
+    would overlap an earlier label goes into the next of *columns* columns. A text already
+    shown at about the same height (one burst found twice) is not repeated, and a label
+    for which every column is taken is left out (its box is still drawn and clickable).
+    """
+    placed: list[tuple[int, int, str]] = []
+    for y, text in sorted(labels):
+        near = [(x, py, t) for x, py, t in placed if abs(py - y) < _LABEL_H]
+        if any(t == text for _x, _py, t in near):
+            continue
+        taken = {x for x, _py, _t in near}
+        for column in range(max(1, columns)):
+            x = x0 + column * column_width
+            if x not in taken:
+                placed.append((x, y, text))
+                break
+    return placed
+
+
 def _offset_hz_at(x: int, plot: QRect, sample_rate: float) -> float:
     """Baseband frequency (Hz, relative to the recording's centre) at pixel column *x*."""
     return ((x - plot.left()) / max(1, plot.width()) - 0.5) * sample_rate
@@ -190,21 +217,39 @@ class _OverviewCanvas(QWidget):
                 return burst
         return None
 
+    def _paint_bursts(self, p: QPainter, plot: QRect) -> None:
+        """The boxes of the detected bursts and their times, the times not overlapping."""
+        assert self._data is not None
+        if not self._data.bursts:
+            return
+        p.setPen(QColor("#ff5050"))
+        boxes = [self._burst_rect(burst, plot) for burst in self._data.bursts]
+        for box in boxes:
+            p.drawRect(box)
+        text_width = p.fontMetrics().horizontalAdvance("00:00") + 4
+        x0 = max(box.right() for box in boxes) + 4
+        places = layout_time_labels(
+            [
+                (box.center().y(), _fmt_time(burst.seconds))
+                for box, burst in zip(boxes, self._data.bursts, strict=True)
+            ],
+            x0,
+            text_width + 4,
+            (plot.right() - x0) // (text_width + 4),
+        )
+        for x, y, text in places:
+            area = QRect(x, y - _LABEL_H // 2, text_width, _LABEL_H)
+            p.fillRect(area, QColor(0, 0, 0, 170))  # readable over any colour of the image
+            p.setPen(QColor("#ffffff"))
+            p.drawText(area, Qt.AlignmentFlag.AlignCenter, text)
+
     def _paint(self, p: QPainter, w: int, h: int, fg: QColor) -> None:
         if self._image is None or self._data is None:
             return
         d = self._data
         r = self._plot_rect(w, h)
         p.drawImage(r, self._display_image(r.width(), r.height()))
-        p.setPen(QColor("#ff5050"))
-        for burst in d.bursts:
-            box = self._burst_rect(burst, r)
-            p.drawRect(box)
-            p.drawText(
-                QRect(box.right() + 4, box.center().y() - 8, 80, 16),
-                Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
-                _fmt_time(burst.seconds),
-            )
+        self._paint_bursts(p, r)
         p.setPen(fg)
         p.drawRect(r)
         # Frequency axis (kHz relative to the recording's centre).

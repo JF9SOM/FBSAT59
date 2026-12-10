@@ -240,3 +240,16 @@ def test_lora_mode_without_lora_signal_has_no_boxes(tmp_path: Path) -> None:
     assert data is not None
     assert data.mode == MODE_LORA
     assert data.bursts == ()
+
+
+def test_burst_time_labels_never_overlap() -> None:
+    from ui.sdr_overview_dialog import layout_time_labels
+
+    labels = [(100, "2:02"), (101, "2:03"), (103, "2:04"), (102, "2:02"), (200, "3:00")]
+    placed = layout_time_labels(labels, 500, 40, 4)
+    assert sorted(t for _x, _y, t in placed) == ["2:02", "2:03", "2:04", "3:00"]
+    for i, (x, y, _t) in enumerate(placed):
+        assert all(x != ox or abs(y - oy) >= 14 for ox, oy, _o in placed[i + 1 :])
+    assert (500, 200, "3:00") in placed  # a lone burst stays next to its box
+    # no room left: the extra label is dropped rather than drawn over another
+    assert len(layout_time_labels(labels, 500, 40, 2)) == 3
