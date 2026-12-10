@@ -88,7 +88,7 @@ from data import favorites as favorites_db
 from data.amsat_status import AMSATStatusFetcher
 from data.amsat_upcoming import AMSATUpcomingFetcher
 from data.ctcss_db import resolve_ctcss
-from data.tle_manager import TLE_SOURCE_DISPLAY_NAMES, TLEManager
+from data.tle_manager import TLE_SOURCE_DISPLAY_NAMES, TLEManager, apply_stale_tle_rule
 from data.transmitter_manager import TransmitterManager
 from i18n import _
 from rig.controller import (
@@ -128,7 +128,7 @@ class _SatData(TypedDict):
     name: str
     alt_names: str  # JSON array of alias strings from SatNOGS
     is_favorite: bool
-    is_hidden: int  # 0=visible, 1=user-hidden, 2=system-hidden
+    is_hidden: int  # 0=visible, 1=user-hidden, 2=system-hidden, 3=stale TLE
     status: str
     tle_group: str
     amsat_status: str | None
@@ -1766,6 +1766,8 @@ class MainWindow(QMainWindow):
 
     def _load_satellites(self) -> None:
         """Load satellite data from the DB, build the internal list, and apply filters."""
+        with contextlib.suppress(sqlite3.Error):
+            apply_stale_tle_rule(self._conn)
         amsat_map: dict[str, str] = self._amsat_fetcher.load_cached() or {}
 
         designator_status: dict[str, str] = {}
@@ -1922,6 +1924,7 @@ class MainWindow(QMainWindow):
             # Visibility filter:
             #   is_hidden=1 (user-hidden)   -> shown only under the "Hidden" filter
             #   is_hidden=2 (system-hidden) -> hidden from all filters
+            #   is_hidden=3 (stale TLE)     -> likewise, see apply_stale_tle_rule()
             # Exception: an active search query surfaces hidden satellites too
             # (marked "(Hidden)" in gray) so a satellite stuck hidden by a stale
             # system judgment (see NORAD 98293 "Marina", 2026-07-09) can still be

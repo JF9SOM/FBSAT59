@@ -117,6 +117,11 @@ class AutotrackManager:
             SELECT ae.id, ae.norad_cat_id, ae.xpdr_uuid, ae.sort_order, ae.notes
             FROM autotrack_entries ae
             WHERE ae.list_id = ?
+              AND NOT EXISTS (
+                  -- hidden for stale elements: no pass of it can be predicted
+                  SELECT 1 FROM satellites h
+                  WHERE h.norad_cat_id = ae.norad_cat_id AND h.is_hidden = 3
+              )
             ORDER BY ae.sort_order ASC, ae.id ASC
             """,
             (self._list_id,),
@@ -413,6 +418,11 @@ class AutotrackManager:
             LEFT JOIN satellites s ON ae.norad_cat_id = s.norad_cat_id
             LEFT JOIN transmitters t ON ae.xpdr_uuid = t.uuid
             WHERE ae.list_id = ?
+              AND NOT EXISTS (
+                  -- hidden for stale elements: no pass of it can be predicted
+                  SELECT 1 FROM satellites h
+                  WHERE h.norad_cat_id = ae.norad_cat_id AND h.is_hidden = 3
+              )
             ORDER BY ae.sort_order ASC, ae.id ASC
             """,
             (list_id,),

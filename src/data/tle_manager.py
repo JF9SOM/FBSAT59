@@ -375,6 +375,39 @@ _CELESTRAK_STALE_AFTER = timedelta(hours=48)
 # than this are not given to a satellite below NORAD 10000 that has no TLE.
 _OLD_SATELLITE_MAX_TLE_AGE = timedelta(days=365)
 
+# satellites.is_hidden value of a satellite hidden because its elements are too old to be of
+# any use (0 shown, 1 hidden by the user, 2 hidden for lack of a TLE / migrated).
+HIDDEN_STALE_TLE = 3
+# Age of the elements, counted at the time they were last fetched, from which they are stale.
+STALE_TLE_DAYS = 180
+
+
+def apply_stale_tle_rule(conn: sqlite3.Connection) -> None:
+    """Hide the satellites whose elements are stale, and show them again once they are not.
+
+    The age is ``fetched_at - epoch``, not the age today, so that a station that stays
+    offline for months does not lose its whole list. A satellite with a manual TLE or in a
+    favorite group is never hidden.
+    """
+    stale = f"""
+        EXISTS (
+            SELECT 1 FROM tle_data t
+            WHERE t.norad_cat_id = satellites.norad_cat_id
+              AND COALESCE(t.source, '') != 'manual'
+              AND julianday(t.fetched_at) - julianday(t.epoch) > {STALE_TLE_DAYS}
+        )
+        AND COALESCE(is_favorite, 0) = 0 AND COALESCE(favorite_group, 0) = 0
+    """
+    conn.execute(
+        f"UPDATE satellites SET is_hidden = {HIDDEN_STALE_TLE}"
+        f" WHERE COALESCE(is_hidden, 0) = 0 AND {stale}"
+    )
+    conn.execute(
+        f"UPDATE satellites SET is_hidden = 0"
+        f" WHERE is_hidden = {HIDDEN_STALE_TLE} AND NOT ({stale})"
+    )
+    conn.commit()
+
 
 class TLEManager:
     """
@@ -1305,7 +1338,7 @@ class TLEManager:
             int(r["norad_cat_id"])
             for r in self._conn.execute(
                 "SELECT norad_cat_id FROM satellites"
-                " WHERE is_hidden = 0"
+                " WHERE is_hidden IN (0, 3)"
                 "   AND (norad_cat_id BETWEEN 1 AND 89999 OR norad_cat_id > ?)",
                 (PROVISIONAL_NORAD_MAX,),
             ).fetchall()
@@ -1561,11 +1594,11 @@ class TLEManager:
                        (t.norad_cat_id IS NOT NULL) AS had_tle
                 FROM satellites s
                 LEFT JOIN tle_data t ON s.norad_cat_id = t.norad_cat_id
-                WHERE s.is_hidden IN (0, 2)
+                WHERE s.is_hidden IN (0, 2, 3)
                   AND s.status != 'dead'
                   AND (s.norad_cat_id BETWEEN 10000 AND 89999
                        OR s.norad_cat_id > {PROVISIONAL_NORAD_MAX}
-                       OR (s.norad_cat_id BETWEEN 1 AND 9999 AND s.is_hidden = 0))
+                       OR (s.norad_cat_id BETWEEN 1 AND 9999 AND s.is_hidden IN (0, 3)))
                   AND (t.norad_cat_id IS NULL OR t.source = 'satnogs'
                        OR ({other_source_clause}))
                   AND s.norad_cat_id NOT IN (
@@ -2039,7 +2072,7 @@ class TLEManager:
             SELECT norad_cat_id, name, status, tle_no_result_since FROM satellites
             WHERE norad_cat_id >= 90000
               AND norad_cat_id <= ?
-              AND is_hidden IN (0, 2)
+              AND is_hidden IN (0, 2, 3)
               AND status != 'dead'
               AND norad_cat_id NOT IN (
                   SELECT satnogs_source_id FROM satellites

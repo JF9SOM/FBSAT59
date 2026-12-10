@@ -86,3 +86,7 @@ the target; this is normal.
 
 When the AI Help finishes without solving the problem, ask it to write this
 summary in a form ready to paste into an Issue.
+
+## A satellite disappeared from the list
+
+Satellites whose orbit data (TLE) is more than 180 days old are hidden, because no pass can be predicted from it. They come back when newer data arrives. Searching by name still finds them; add one to a favorite group to keep it listed.

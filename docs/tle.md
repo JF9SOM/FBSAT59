@@ -1091,3 +1091,19 @@ SatNOGS は仮番号の `norad_follow_id` を後から別の番号へ変える�
   指す場合（69877 に Maveric と SENTINEL-1 等）、現在の名前がそのどれかなら変えず、どれでもなければ
   最も大きい仮番号の名前にする
 - `norad_follow_id` のない組（69023/69024、25544 に残る Coconut のトランスミッター等）は触らない
+
+## 古い TLE の衛星の自動非表示（2026-12-10）
+
+SatNOGS は打ち上げ前後の仮の TLE を何年も返し続けることがあり（例: Pleiades-Yearling / Sapling Sempervirens は
+2023 年 1 月の同一 TLE）、「TLE が取れない衛星を 30 日で隠す」仕組みには掛からない。そのまま伝播すると
+約 11 分おきの 3 分台のパスのような無意味な予測になり、自動録音が空振りする。
+
+- `tle_manager.apply_stale_tle_rule()`: `fetched_at - epoch > 180 日`（`STALE_TLE_DAYS`）の衛星を
+  `is_hidden = 3` にし、条件が外れれば 0 に戻す。**今日ではなく最後の取得時点**の年齢で測る
+  （長期オフラインで全衛星が消えないように）。手入力 TLE・お気に入りは対象外。ユーザー非表示（1）と
+  TLE なし非表示（2）には触らない。
+- 呼び出しは `MainWindow._load_satellites()` の先頭。衛星リスト・パス予測・Telemetry 等のコンボ・Web からは
+  `is_hidden != 0` として消える。Autotrack のリストは `core/autotrack.py` の 2 つの SELECT で除外する。
+- TLE の再取得（Phase 2 / 仮 ID）は `is_hidden IN (0, 2, 3)` を対象にするので、新しい TLE が来れば戻る。
+- 検索欄に名前を入れると、他の非表示衛星と同じく「(Hidden)」で見つかる。右クリックの Unhide は次の読み込みで
+  再び隠れるので、表示し続けたい場合はお気に入りに入れる。

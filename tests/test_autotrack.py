@@ -103,7 +103,9 @@ def _make_conn_with_empty_list() -> sqlite3.Connection:
         )
         """
     )
-    conn.execute("CREATE TABLE satellites (norad_cat_id INTEGER PRIMARY KEY, name TEXT)")
+    conn.execute(
+        "CREATE TABLE satellites (norad_cat_id INTEGER PRIMARY KEY, name TEXT, is_hidden INTEGER)"
+    )
     conn.execute("INSERT INTO autotrack_lists (id, name, sort_order) VALUES (1, 'Test', 0)")
     conn.commit()
     return conn
