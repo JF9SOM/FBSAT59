@@ -1398,7 +1398,11 @@ class TransmitterManager:
             )
 
         self._conn.commit()
-        self._log_sync("satnogs_names", stats)
+        if completed_fully:
+            self._log_sync("satnogs_names", stats)
+        else:
+            # not logged as a success, so the next start tries again
+            stats["failed"] = 1
         return stats
 
     def is_satnogs_transmitters_stale(self, max_age_hours: float = 168.0) -> bool:

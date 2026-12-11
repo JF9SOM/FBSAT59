@@ -2,10 +2,15 @@
 
 from __future__ import annotations
 
+import asyncio
 import sqlite3
+from unittest.mock import AsyncMock, patch
+
+import httpx
+import pytest
 
 from data.database import init_database
-from data.tle_manager import apply_stale_tle_rule
+from data.tle_manager import _probe_reachable, apply_stale_tle_rule
 
 
 def _add(conn: sqlite3.Connection, norad: int, epoch: str, source: str = "satnogs") -> None:
@@ -56,3 +61,11 @@ def test_a_stale_satellite_is_left_out_of_autotrack(tmp_path) -> None:  # noqa: 
         )
     apply_stale_tle_rule(conn)
     assert [e["norad_cat_id"] for e in AutotrackManager.get_entries(conn, list_id)] == [22222]
+
+
+@pytest.mark.parametrize(
+    "error", [httpx.ConnectError, httpx.ReadTimeout, httpx.RemoteProtocolError]
+)
+def test_a_host_that_does_not_answer_is_unreachable(error: type[httpx.TransportError]) -> None:
+    with patch("httpx.AsyncClient.get", AsyncMock(side_effect=error("x"))):
+        assert not asyncio.run(_probe_reachable("https://example.invalid/", {}))

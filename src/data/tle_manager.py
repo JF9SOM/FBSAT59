@@ -127,18 +127,18 @@ async def _probe_reachable(url: str, params: dict[str, Any]) -> bool:
     would just mean waiting out each one's own ~10s timeout in turn — up to
     20+ minutes for the full provisional-satellite population (confirmed via
     a "restarted the app but nothing changed" report, 2026-08-09, while
-    db.satnogs.org was unreachable). Returns False only for a
-    connection-level failure (ConnectTimeout / ConnectError); any other
-    outcome — including an HTTP error status or a malformed response — still
-    proves the host responded, so it's treated as reachable and the caller
-    proceeds normally (the real per-satellite loop will surface that
-    satellite's own error itself).
+    db.satnogs.org was unreachable). Returns False when no response arrives,
+    including a server that accepts the connection and then says nothing
+    (SATNOGS, 2026-12-11); an HTTP error status or a malformed response still
+    proves the host answers, so it counts as reachable and the real fetch
+    surfaces that error itself.
     """
     try:
         async with httpx.AsyncClient(timeout=15.0, headers=DEFAULT_HEADERS) as client:
             await client.get(url, params=params, timeout=10.0)
         return True
-    except (httpx.ConnectTimeout, httpx.ConnectError):
+    except httpx.TransportError:
+        # no connection, or a connection that never answers
         return False
     except Exception:
         return True

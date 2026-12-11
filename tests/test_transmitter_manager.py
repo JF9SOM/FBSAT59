@@ -457,7 +457,7 @@ class TestSyncSatelliteNamesPageFailure:
             mock_cls.return_value.__aexit__ = AsyncMock(return_value=None)
             stats = asyncio.run(mgr.sync_satellite_names())
 
-        assert stats == {"updated": 0, "skipped": 0}
+        assert stats == {"updated": 0, "skipped": 0, "failed": 1}
 
     def test_later_page_failure_keeps_earlier_pages_committed(self, db: sqlite3.Connection) -> None:
         mgr = TransmitterManager(db)
@@ -485,7 +485,7 @@ class TestSyncSatelliteNamesPageFailure:
             mock_cls.return_value.__aexit__ = AsyncMock(return_value=None)
             stats = asyncio.run(mgr.sync_satellite_names())
 
-        assert stats == {"updated": 1, "skipped": 0}
+        assert stats == {"updated": 1, "skipped": 0, "failed": 1}
         row = db.execute(
             "SELECT name, is_hidden FROM satellites WHERE norad_cat_id = 25544"
         ).fetchone()
@@ -1042,3 +1042,15 @@ class TestKnownFollow:
         _run_sync(db, [self._ELECTRA])
 
         assert not TransmitterManager(db).is_satellite_names_stale()
+
+
+def test_a_failed_names_sync_is_reported_and_not_logged(db: sqlite3.Connection) -> None:
+    client = AsyncMock()
+    client.get = AsyncMock(side_effect=httpx.ReadTimeout("no answer"))
+    with patch("data.transmitter_manager.httpx.AsyncClient") as mock_cls:
+        mock_cls.return_value.__aenter__ = AsyncMock(return_value=client)
+        mock_cls.return_value.__aexit__ = AsyncMock(return_value=None)
+        stats = asyncio.run(TransmitterManager(db).sync_satellite_names())
+
+    assert stats["failed"] == 1
+    assert TransmitterManager(db).is_satellite_names_stale()

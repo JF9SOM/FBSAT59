@@ -1699,6 +1699,14 @@ class MainWindow(QMainWindow):
 
             QApplication.setWindowIcon(icon)
 
+    @staticmethod
+    def _unreachable_message(down: list[str]) -> str:
+        """Status bar text left after a sync: the hosts that did not answer, if any."""
+        if not down:
+            return ""
+        hosts = "/".join(dict.fromkeys(down))
+        return f"❌ {_('Cannot connect to {hosts}').format(hosts=hosts)}"
+
     def _on_sync_progress(self, text: str) -> None:
         """Update the sync progress label in the status bar (called on UI thread)."""
         if text:
@@ -2387,6 +2395,8 @@ class MainWindow(QMainWindow):
                     self._transmitter_manager.sync_satellite_names(progress_callback=_sat_progress)
                 )
                 logger.info("SATNOGS satellite names sync completed: %s", result)
+                if result.get("failed"):
+                    down.append("SATNOGS")
             except Exception as exc:
                 logger.warning(
                     "SATNOGS satellite names sync failed: %s: %s", type(exc).__name__, exc
@@ -2581,7 +2591,8 @@ class MainWindow(QMainWindow):
 
         # Refresh the satellite list now that names and group TLEs are synced.
         self._satellite_list_refresh.emit()
-        self._sync_progress.emit("")  # Hide sync label once satellite list is ready
+        # Hide the sync label, or leave the unreachable hosts on it.
+        self._sync_progress.emit(self._unreachable_message(down))
 
     # ------------------------------------------------------------------ #
     # Timer callback (every 1 second)
@@ -7747,7 +7758,7 @@ class MainWindow(QMainWindow):
                         active, already_reported=set(down)
                     )
                 if not blocked:
-                    self._sync_progress.emit("")
+                    self._sync_progress.emit(self._unreachable_message(down))
             finally:
                 self._tle_fetch_in_progress = False
 
