@@ -1505,3 +1505,49 @@ def test_arica2_bar_stores_picture_packets_only_when_arica2_is_picked(
     tab._mode_combo.setCurrentText("SSTV")
     assert panel.isHidden()
     panel.shutdown()
+
+
+class _FakeFskFileJob(QObject):
+    """The 2FSK decoder takes only the path and reports packets."""
+
+    packet_found = Signal(bytes, bool)
+    progress = Signal(float, int)
+    decoded = Signal(float, float, int)
+    failed = Signal(str)
+    created: list[_FakeFskFileJob] = []
+
+    def __init__(self, path: Path, parent: Any = None) -> None:
+        super().__init__(parent)
+        _FakeFskFileJob.created.append(self)
+
+    def start(self) -> None:
+        pass
+
+    def cancel(self) -> None:
+        pass
+
+    def wait(self, _ms: int = 0) -> bool:
+        return True
+
+
+def test_fast_decode_progress_is_shown_next_to_the_help_mark(
+    tab: SstvTab, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    import comms.sstv.fsk_ssdv as fsk_mod
+
+    _FakeFskFileJob.created.clear()
+    monkeypatch.setattr(fsk_mod, "FskSsdvFileDecoder", _FakeFskFileJob)
+    tab._mode_combo.setCurrentText("SSDV (2FSK 800/200bps)")
+    label = tab._decode_progress_label
+    assert tab._start_fast_decode(tmp_path / "rec.iq.wav") is True
+    job = _FakeFskFileJob.created[0]
+    assert "starting" in label.text()
+    job.progress.emit(0.42, 3)
+    assert "42% — 3 frame(s)" in label.text()
+    job.decoded.emit(600.0, 12.0, 5)
+    assert "Decoded 600 s" in label.text() and "5 frame(s)" in label.text()
+
+    # A decode cancelled by a mode change leaves no stale percentage behind.
+    assert tab._start_fast_decode(tmp_path / "rec.iq.wav") is True
+    tab._mode_combo.setCurrentText("SSTV")
+    assert label.text() == ""

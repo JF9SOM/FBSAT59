@@ -1710,6 +1710,10 @@ UmKA-1 の画像を専用 FM 復調で再生したところ、先頭の約 40 �
 - 既存の `📂 Decode Recording…` は **`📂 Decode MP3 Recording…`**（ja: `MP3録音デコード…`）に改名（MP3/WAV 音声用であることを明確化。
   内部属性 `_decode_file_btn` は不変）。ダイアログ見出し「Decode Recording」は据え置き。
 - SDR Control が無い場合（通常は無い）は情報ダイアログ。
+- **高速デコードの進行表示（2026-12-11）**: タブ上部の「?」の右に、進行率とフレーム数（`Fast decode: 42% — 3 frame(s)`）、
+  完了（`Decoded … s of recording in … s — n frame(s)`）、失敗を表示する（`_decode_progress_label` /
+  `_show_decode_progress()`。文言は Telemetry タブと同じ）。状態行 `_status_label`（`_StatusSink`）は非表示のままで、
+  それまで進行状況は画面のどこにも出ていなかった。モード切替で消える。通常速度（実時間再生）では表示しない。
 
 #### タブ UI 設計
 

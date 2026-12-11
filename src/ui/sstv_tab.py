@@ -445,9 +445,17 @@ class SstvTab(QWidget):
                 "one of them switches the mode automatically."
             )
         )
-        top.addWidget(_sstv_help)
+        top.addWidget(_sstv_help, alignment=Qt.AlignmentFlag.AlignVCenter)
 
-        top.addStretch()
+        # Progress of a fast IQ-recording decode (percent / frames / done), as in the
+        # Telemetry tab. Ignored width: a long message must not widen the window.
+        top.addSpacing(8)
+        self._decode_progress_label = QLabel("")
+        self._decode_progress_label.setSizePolicy(
+            QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred
+        )
+        self._decode_progress_label.setWordWrap(True)  # after setSizePolicy
+        top.addWidget(self._decode_progress_label, stretch=1)
 
         self._auto_save_cb = QCheckBox(_("Auto-save PNG"))
         self._auto_save_cb.setChecked(True)
@@ -1768,6 +1776,7 @@ class SstvTab(QWidget):
         """Switch between the SSTV, SSDV (AX.25), SSDV (CCSDS BPSK 9k6) and SSDV (2FSK) decoders."""
         self._stop_decoder()
         self._stop_ssdv()
+        self._decode_progress_label.clear()  # belongs to the previous mode
         self._update_decode_speed_visibility(mode_text)
         # The baud only matters for SSDV (AX.25); grey it out for every other mode.
         self._baud_combo.setEnabled(mode_text == _MODE_SSDV)
@@ -1922,7 +1931,7 @@ class SstvTab(QWidget):
         self._ssdv_packets = 0
         self._decode_iq_btn.setEnabled(False)
         self._combo_decode_speed.setEnabled(False)
-        self._status_label.setText(_("Fast decode: starting…"))
+        self._show_decode_progress(_("Fast decode: starting…"))
         job.start()
         return True
 
@@ -1936,13 +1945,20 @@ class SstvTab(QWidget):
         if self._fast_job is not None:
             self._on_ax25_frame(frame)
 
+    def _show_decode_progress(self, text: str, color: str = "#27ae60") -> None:
+        """Show the state of a fast decode next to the "?" mark (and keep the status)."""
+        self._status_label.setText(text)
+        self._decode_progress_label.setStyleSheet(f"color: {color};")
+        self._decode_progress_label.setText(text)
+        self._decode_progress_label.setToolTip(text)  # full text if it is cut off
+
     def _on_fast_progress(self, fraction: float, frames: int) -> None:
         if self._fast_job is None:
             return
         if fraction < 0:
-            self._status_label.setText(_("Fast decode: running — {n} frame(s)").format(n=frames))
+            self._show_decode_progress(_("Fast decode: running — {n} frame(s)").format(n=frames))
             return
-        self._status_label.setText(
+        self._show_decode_progress(
             _("Fast decode: {pct}% — {n} frame(s)").format(pct=int(fraction * 100), n=frames)
         )
 
@@ -1954,7 +1970,7 @@ class SstvTab(QWidget):
         self._active_group.clear()
         if self._arica2_panel is not None and self._arica2_active():
             self._arica2_panel.restore_now()  # the whole recording is in
-        self._status_label.setText(
+        self._show_decode_progress(
             _("Decoded {dur} s of recording in {el} s — {n} frame(s)").format(
                 dur=round(duration_s), el=round(elapsed_s, 1), n=frames
             )
@@ -1962,7 +1978,9 @@ class SstvTab(QWidget):
 
     def _on_fast_failed(self, message: str) -> None:
         self._finish_fast_decode()
-        self._status_label.setText("⚠ " + _("Could not decode the recording: ") + message)
+        self._show_decode_progress(
+            "⚠ " + _("Could not decode the recording: ") + message, "#e74c3c"
+        )
 
     def _finish_fast_decode(self) -> None:
         """The worker is done (or gone): release it and restore the buttons."""
