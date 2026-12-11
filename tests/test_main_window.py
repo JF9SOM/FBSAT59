@@ -4511,8 +4511,8 @@ class TestFetchAllTleSourcesGuardAndFeedback:
         ):
             w._fetch_all_tle_sources()
 
-        # Both hosts down shows the combined message for ~10s, then clears
-        # the label (nothing left to fall through to).
+        # Both hosts down shows the combined message for ~10s and leaves it
+        # in the status bar.
         # patch("time.sleep") is process-wide, so MainWindow's own background
         # threads (now non-blocking) can log extra sleeps and race a strict
         # assert_called_once. Only assert the connectivity branch took the 10s
@@ -4520,7 +4520,7 @@ class TestFetchAllTleSourcesGuardAndFeedback:
         _sleeps = [c.args[0] for c in sleep_mock.call_args_list if c.args]
         assert 10.0 in _sleeps and 3.0 not in _sleeps
         assert "CelesTrak" in received[-2] and "SATNOGS" in received[-2]
-        assert received[-1] == ""
+        assert received[-1] == received[-2]  # stays until a recheck finds a host again
 
 
 class TestActiveTleRetryScheduling:
@@ -5114,8 +5114,8 @@ class TestRefreshSatelliteNamesSyncConnectivityCheck:
         with patch("time.sleep") as sleep_mock:
             w._refresh_satellite_names_sync()
 
-        # Both hosts down shows the combined message for ~10s, then clears
-        # the label after the local community-transmitter load runs.
+        # Both hosts down shows the combined message for ~10s and leaves it
+        # in the status bar.
         # patch("time.sleep") is process-wide, so MainWindow's own background
         # threads (now non-blocking) can log extra sleeps and race a strict
         # assert_called_once. Only assert the connectivity branch took the 10s
@@ -5123,7 +5123,7 @@ class TestRefreshSatelliteNamesSyncConnectivityCheck:
         _sleeps = [c.args[0] for c in sleep_mock.call_args_list if c.args]
         assert 10.0 in _sleeps and 3.0 not in _sleeps
         assert "CelesTrak" in received[-2] and "SATNOGS" in received[-2]
-        assert received[-1] == ""
+        assert received[-1] == received[-2]  # stays until a recheck finds a host again
 
     def test_local_community_transmitter_load_still_runs_when_unreachable(
         self, qtbot, db, tle_manager
