@@ -741,3 +741,51 @@ def test_recognition_language_can_be_fixed(
         qtbot.waitUntil(lambda: tab._worker is None, timeout=10_000)
     assert used == [None, "es"]
     assert tab._language_label.text().endswith("es")
+
+
+def test_tab_uploads_received_packets_to_satnogs(
+    tab: DigitalVoiceTab, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import ui.digital_voice_tab as mod
+
+    conn = tab._conn
+    conn.row_factory = sqlite3.Row
+    conn.execute(
+        "CREATE TABLE app_settings (key TEXT PRIMARY KEY, value TEXT, updated_at DATETIME)"
+    )
+    conn.executemany(
+        "INSERT INTO app_settings (key, value) VALUES (?, ?)",
+        [
+            ("callsign", "N0CALL"),
+            ("observer_location", '{"latitude_deg": 35.0, "longitude_deg": 139.0}'),
+            ("satnogs_upload_settings", '{"enabled": false, "api_key": "k"}'),
+        ],
+    )
+    sent: list[tuple[bytes, int]] = []
+
+    class _Uploader:
+        def submit(
+            self, conn: Any, raw: bytes, norad: int, when: Any, on_result: Any = None
+        ) -> bool:
+            sent.append((raw, norad))
+            return True
+
+    monkeypatch.setattr(mod, "get_satnogs_uploader", lambda: _Uploader())
+    button = tab._btn_satnogs_toggle
+    row = next(
+        lay
+        for lay in (tab.layout().itemAt(i).layout() for i in range(tab.layout().count()))
+        if lay is not None and lay.indexOf(tab._decode_iq_btn) >= 0
+    )
+    assert row.indexOf(button) == row.indexOf(tab._decode_iq_btn) - 1
+
+    data = bytes(range(35))
+    tab._on_demod_packet(1, data, 0.0, 0.4)  # the switch is off
+    assert sent == []
+
+    button.click()
+    assert button.text().endswith("ON")
+    tab._on_demod_packet(2, data, 0.4, 0.4)
+    tab._on_demod_packet(2, data, 0.4, 0.4)  # the same packet again
+    tab.add_external_packet(3, data, 0.8)  # the Telemetry tab uploads its own frames
+    assert sent == [(bytes([0xB3, 2]) + unmask(data), 68446)]

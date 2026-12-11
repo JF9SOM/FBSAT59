@@ -9556,3 +9556,11 @@ msgstr ""
 
 msgid "Norby-2 telemetry"
 msgstr "Norby-2 テレメトリー"
+
+#: src/ui/digital_voice_tab.py
+msgid "Upload every received packet to the SatNOGS DB.\nThe switch is shared with the Telemetry tab, where the API key is entered."
+msgstr "受信したパケットをすべて SatNOGS DB へアップロードします。\nこのスイッチはテレメトリータブと共通です（APIキーはテレメトリータブで入力します）。"
+
+#: src/ui/digital_voice_tab.py
+msgid "⚠ No start time in the file name: not sent to SatNOGS."
+msgstr "⚠ ファイル名に開始時刻がないため、SatNOGS へは送信しません。"

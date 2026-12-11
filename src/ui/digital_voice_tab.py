@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import contextlib
 import logging
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -33,6 +33,13 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from comms.signal_clock import signal_time
+from comms.telemetry.satnogs_uploader import (
+    get_satnogs_uploader,
+    load_satnogs_upload_settings,
+    save_satnogs_upload_settings,
+    upload_blocker,
+)
 from comms.voice import codec2, recognize, translate
 from comms.voice.hades_voice import (
     PACKET_SECONDS,
@@ -58,6 +65,11 @@ _TRANSLATE_AUTO_KEY = "voice_translate_auto"
 _RECOGNIZE_LANGUAGE_KEY = "voice_recognize_language"
 _IDLE_CHECK_MS = 1000
 _RAW_MAX_LINES = 5000
+# The satellite whose 2FSK voice this tab receives, and its type 11 / address 3 byte
+_HADES_SA_NORAD = 68446
+_VOICE_HEADER = 0xB3
+# The same packet again within this time is not uploaded twice (a recording decoded again)
+_UPLOAD_DUPLICATE_S = 10.0
 
 
 class _MessageItem(QListWidgetItem):
@@ -136,6 +148,8 @@ class _TranslateWorker(QThread):
 class DigitalVoiceTab(QWidget):
     """Non-resident tab opened from Communications > Digital Voice."""
 
+    _upload_result = Signal(bool, int, str)  # accepted, HTTP status, response body
+
     def __init__(
         self, conn: Any, radio_control: QWidget | None, parent: QWidget | None = None
     ) -> None:
@@ -151,6 +165,9 @@ class DigitalVoiceTab(QWidget):
         self._worker: _RecognizeWorker | None = None
         self._translate_worker: _TranslateWorker | None = None
         self._playing = False
+        self._fast_start: datetime | None = None  # recording start of the fast decode
+        self._sent_frames: dict[bytes, list[datetime]] = {}
+        self._warned_upload: set[str] = set()  # upload problems already shown
 
         self._setup_ui()
         self._wire_radio_signals()
@@ -310,6 +327,18 @@ class DigitalVoiceTab(QWidget):
         root.addWidget(splitter, stretch=1)
 
         buttons = QHBoxLayout()
+        self._btn_satnogs_toggle = QPushButton()
+        self._btn_satnogs_toggle.setCheckable(True)
+        self._btn_satnogs_toggle.setToolTip(
+            _(
+                "Upload every received packet to the SatNOGS DB.\n"
+                "The switch is shared with the Telemetry tab, where the API key is entered."
+            )
+        )
+        self._refresh_satnogs_toggle()
+        self._btn_satnogs_toggle.toggled.connect(self._on_satnogs_toggled)
+        self._upload_result.connect(self._on_upload_result)
+        buttons.addWidget(self._btn_satnogs_toggle)
         self._decode_iq_btn = QPushButton(_("📂 IQ Recording…"))
         self._decode_iq_btn.setToolTip(
             _(
@@ -468,6 +497,7 @@ class DigitalVoiceTab(QWidget):
     def _on_demod_packet(self, number: int, data: bytes, t: float, interval_s: float) -> None:
         """A packet from the 2FSK demodulator (800 bps or 200 bps downlink)."""
         self._on_packet(number, data, t, interval_s=interval_s)
+        self._upload_packet(number, data, t)
 
     def _on_packet(
         self,
@@ -861,6 +891,9 @@ class DigitalVoiceTab(QWidget):
         finished = self._assembler.close_current()  # never mix with a live message
         if finished is not None:
             self._finish(finished)
+        from sdr.file_device import parse_start_time_from_filename
+
+        self._fast_start = parse_start_time_from_filename(str(path))
         job = FskVoiceFileDecoder(path, parent=self)
         job.packet_found.connect(self._on_fast_packet)
         job.progress.connect(self._on_fast_progress)
@@ -887,11 +920,12 @@ class DigitalVoiceTab(QWidget):
         finished = self._assembler.close_current()  # the end of the recording ends the message
         if finished is not None:
             self._finish(finished)
-        self._status.setText(
-            _("Decoded {dur} s of recording in {el} s — {n} packet(s)").format(
-                dur=round(duration_s), el=round(elapsed_s, 1), n=packets
-            )
+        text = _("Decoded {dur} s of recording in {el} s — {n} packet(s)").format(
+            dur=round(duration_s), el=round(elapsed_s, 1), n=packets
         )
+        if packets and self._fast_start is None and self._btn_satnogs_toggle.isChecked():
+            text += " " + _("⚠ No start time in the file name: not sent to SatNOGS.")
+        self._status.setText(text)
 
     def _on_fast_failed(self, message: str) -> None:
         self._finish_fast_decode()
@@ -941,6 +975,105 @@ class DigitalVoiceTab(QWidget):
         self._status.setText(_("Added ") + path.name)
         self._update_buttons()
         return True
+
+    # ------------------------------------------------------------------ #
+    # SatNOGS DB upload
+    # ------------------------------------------------------------------ #
+
+    def _refresh_satnogs_toggle(self) -> None:
+        """Button state / label / colour from the saved setting (as in the Telemetry tab)."""
+        on = False
+        if hasattr(self._conn, "execute"):
+            with contextlib.suppress(Exception):
+                on = bool(load_satnogs_upload_settings(self._conn).get("enabled"))
+        self._btn_satnogs_toggle.blockSignals(True)
+        self._btn_satnogs_toggle.setChecked(on)
+        self._btn_satnogs_toggle.blockSignals(False)
+        self._btn_satnogs_toggle.setText(
+            _("SatNOGS Upload: ON") if on else _("SatNOGS Upload: OFF")
+        )
+        colour = "#27ae60" if on else "#7f8c8d"
+        self._btn_satnogs_toggle.setStyleSheet(
+            f"QPushButton {{ background-color: {colour}; color: white; padding: 3px 10px; }}"
+        )
+
+    def _on_satnogs_toggled(self, checked: bool) -> None:
+        if not hasattr(self._conn, "execute"):
+            return
+        settings = load_satnogs_upload_settings(self._conn)
+        settings["enabled"] = checked
+        save_satnogs_upload_settings(self._conn, settings)
+        self._refresh_satnogs_toggle()
+        self._warned_upload.clear()
+        if checked:
+            self._warn_upload_blocker()
+
+    def _warn_upload_blocker(self) -> None:
+        """Say (once) why the switch is on but nothing can be sent."""
+        blocker = upload_blocker(self._conn)
+        missing = {
+            "no_api_key": _("API key"),
+            "no_callsign": _("callsign"),
+            "no_location": _("station location"),
+        }.get(blocker or "")
+        if missing and missing not in self._warned_upload:
+            self._warned_upload.add(missing)
+            self._status.setText(
+                "⚠ " + _("SatNOGS Upload is on but not sending — missing: ") + missing
+            )
+
+    def _upload_packet(self, number: int, data: bytes, t: float) -> None:
+        """Queue a packet for the SatNOGS DB, as sent: type/address, number, masked data."""
+        if not hasattr(self._conn, "execute"):
+            return
+        try:
+            blocker = upload_blocker(self._conn)
+        except Exception:
+            logger.exception("SatNOGS upload: could not read the settings")
+            return
+        if blocker is not None:
+            self._warn_upload_blocker()  # silent when the switch is off
+            return
+        if self._fast_job is not None:
+            if self._fast_start is None:
+                return  # no start time: it would be published with a wrong one
+            when = self._fast_start + timedelta(seconds=float(t))
+        else:
+            when, reliable = signal_time(self._find_sdr_pipeline())
+            if not reliable:
+                return
+        frame = bytes([_VOICE_HEADER, number]) + unmask(data)  # unmask() also masks
+        times = self._sent_frames.setdefault(frame, [])
+        if any(abs((when - sent).total_seconds()) < _UPLOAD_DUPLICATE_S for sent in times):
+            return
+        signal = self._upload_result
+
+        def report(accepted: bool, status: int, body: str) -> None:
+            with contextlib.suppress(RuntimeError):  # the tab was closed meanwhile
+                signal.emit(accepted, status, body)
+
+        if get_satnogs_uploader().submit(
+            self._conn, frame, _HADES_SA_NORAD, when, on_result=report
+        ):
+            times.append(when)
+
+    def _on_upload_result(self, accepted: bool, status: int, body: str) -> None:
+        """Show SatNOGS's refusal of an upload (once per switch-on)."""
+        if accepted or "failed" in self._warned_upload:
+            return
+        self._warned_upload.add("failed")
+        detail = body.strip()[:200]
+        if status:
+            text = _("SatNOGS rejected the upload (HTTP {status}): {detail}").format(
+                status=status, detail=detail
+            )
+        else:
+            text = _("SatNOGS upload failed: {detail}").format(detail=detail)
+        self._status.setText("⚠ " + text)
+
+    def showEvent(self, event: Any) -> None:  # noqa: N802
+        super().showEvent(event)
+        self._refresh_satnogs_toggle()  # another tab may have switched it
 
     def _on_decode_iq(self) -> None:
         """Fast: decode the whole recording at once. Normal: same as SDR Control's Open…
