@@ -350,7 +350,11 @@ class SdrOverviewDialog(QDialog):
         parent: QWidget | None = None,
         click_mode: int = CLICK_TIME_AND_OFFSET,
         show_play_hint: bool = False,
+        mode: str = MODE_STANDARD,
+        seekable: bool = True,
     ) -> None:
+        """*mode* is the display mode shown first; with *seekable* False the window only
+        shows the recording (no "On click" menu, a click loads nothing)."""
         super().__init__(parent)
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, True)
         self.setWindowTitle(_("Pass Overview — %s") % path.name)
@@ -407,7 +411,8 @@ class SdrOverviewDialog(QDialog):
         v.addLayout(top)
 
         click_row = QHBoxLayout()
-        click_row.addWidget(QLabel(_("On click:")))
+        click_label = QLabel(_("On click:"))
+        click_row.addWidget(click_label)
         self._click_combo = QComboBox()
         self._click_combo.addItem(
             _("Load the start time of the clicked point only"), CLICK_TIME_ONLY
@@ -420,6 +425,8 @@ class SdrOverviewDialog(QDialog):
             lambda _i: self.click_mode_changed.emit(int(self._click_combo.currentData()))
         )
         click_row.addWidget(self._click_combo, 1)
+        click_label.setVisible(seekable)
+        self._click_combo.setVisible(seekable)
         v.addLayout(click_row)
 
         if show_play_hint:
@@ -431,8 +438,9 @@ class SdrOverviewDialog(QDialog):
         self._info = QLabel("")
         self._info.setStyleSheet("color: gray; font-size: 11px;")
         self._canvas.hovered.connect(self._info.setText)
-        self._canvas.clicked_at.connect(self._on_canvas_clicked)
-        self._canvas.setToolTip(_("Click to jump the playback to that time"))
+        if seekable:
+            self._canvas.clicked_at.connect(self._on_canvas_clicked)
+            self._canvas.setToolTip(_("Click to jump the playback to that time"))
         self._bar = QProgressBar()
         self._bar.setRange(0, 100)
         v.addWidget(self._info)
@@ -441,7 +449,9 @@ class SdrOverviewDialog(QDialog):
         self._progress.connect(self._bar.setValue)
         self._finished.connect(self._on_finished)
         self._failed.connect(self._on_failed)
-        self._start_read(MODE_STANDARD)
+        self._start_read(mode)
+        # The mode is already the one being read, so this starts no second read.
+        self._mode_combo.setCurrentIndex(self._mode_combo.findData(mode))
 
     def _start_read(self, mode: str) -> None:
         """Read the file for *mode* in a background thread (stops any read still running)."""

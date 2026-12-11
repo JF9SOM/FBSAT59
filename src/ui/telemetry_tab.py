@@ -130,6 +130,7 @@ from comms.telemetry.satnogs_uploader import (
 )
 from data import norad_alias
 from i18n import _
+from sdr.overview import MODE_LORA, MODE_NARROW, MODE_WIDE
 from ui.sat_search_dialog import SatSearchDialog
 from ui.telemetry_files_page import TelemetryFilesPage, file_transfer_def
 from ui.telemetry_graph_page import TelemetryGraphPage
@@ -1075,7 +1076,7 @@ class TelemetryTab(QWidget):
         with contextlib.suppress(RuntimeError, TypeError):
             sdr_ctrl.overview_seek_done.disconnect(self._on_iq_seek_done)
         sdr_ctrl.overview_seek_done.connect(self._on_iq_seek_done)
-        sdr_ctrl.open_recording()
+        sdr_ctrl.open_recording(overview_mode=self._overview_mode())
 
     def _on_iq_seek_done(self, _position_s: float) -> None:
         """The user clicked the recording overview: start decoding if not running yet."""
@@ -2495,8 +2496,19 @@ class TelemetryTab(QWidget):
             str(start_dir if start_dir.is_dir() else Path.home()),
             "IQ WAV (*.wav);;All files (*)",
         )
-        if path:
-            self._start_fast_decode(Path(path))
+        if path and self._start_fast_decode(Path(path)):
+            sdr_ctrl = getattr(self._radio_control, "_sdr_control", None)
+            if sdr_ctrl is not None and hasattr(sdr_ctrl, "show_recording_overview"):
+                sdr_ctrl.show_recording_overview(path, overview_mode=self._overview_mode())
+
+    def _overview_mode(self) -> str:
+        """The spectrogram display mode that suits the signals of the current telemetry mode."""
+        mode = self._current_mode()
+        if mode == _MODE_CW:
+            return MODE_NARROW
+        if mode == _MODE_LORA:
+            return MODE_LORA
+        return MODE_WIDE  # AX.25, gr-satellites, HADES FSK
 
     def _start_fast_decode(self, path: Path) -> bool:
         """Start decoding *path* in a worker thread; False (reason on screen) if it cannot."""

@@ -52,6 +52,7 @@ from PySide6.QtWidgets import (
 from core.data_paths import KIND_IQ, get_dir
 from i18n import _
 from sdr import SOAPY_AVAILABLE
+from sdr.overview import MODE_STANDARD
 from sdr.recorder import CLIP_WARN_FRACTION
 from ui.sdr_overview_dialog import CLICK_TIME_AND_OFFSET, SdrOverviewDialog
 from ui.sdr_waterfall_dialog import SdrWaterfallDialog
@@ -1026,9 +1027,16 @@ class SdrControlWidget(QWidget):
         self._playback_slider.setEnabled(enabled)
         self._update_playback_buttons()
 
-    def open_recording(self) -> None:
-        """The "📂 Open…" button's action, for other tabs (the SSTV/SSDV tab's IQ decode button)."""
-        self._pick_and_open(start_paused=False)
+    def open_recording(self, overview_mode: str = MODE_STANDARD) -> None:
+        """The "📂 Open…" button's action, for other tabs (the SSTV/SSDV tab's IQ decode button).
+
+        *overview_mode* is the display mode the spectrogram window starts in.
+        """
+        self._pick_and_open(start_paused=False, overview_mode=overview_mode)
+
+    def show_recording_overview(self, path: str, overview_mode: str = MODE_STANDARD) -> None:
+        """Show the spectrogram of *path* without playing it (a tab decoding the file itself)."""
+        self._show_overview(path, overview_mode=overview_mode, seekable=False)
 
     def consume_start_paused(self) -> bool:
         """True once if the recording being loaded must wait for a click before playing."""
@@ -1039,7 +1047,7 @@ class SdrControlWidget(QWidget):
         """The Open button: the recording waits for a click on the spectrogram."""
         self._pick_and_open(start_paused=True)
 
-    def _pick_and_open(self, start_paused: bool) -> None:
+    def _pick_and_open(self, start_paused: bool, overview_mode: str = MODE_STANDARD) -> None:
         """Pick a .iq.wav file and ask MainWindow to load it and start playing it.
 
         The recording's whole-recording spectrogram opens in its own window at the
@@ -1057,13 +1065,26 @@ class SdrControlWidget(QWidget):
             self._start_paused_next = start_paused
             self.play_recording_requested.emit(path)
             self._start_paused_next = False
-            self._show_overview(path, show_play_hint=start_paused)
+            self._show_overview(path, show_play_hint=start_paused, overview_mode=overview_mode)
 
-    def _show_overview(self, path: str, show_play_hint: bool = False) -> None:
+    def _show_overview(
+        self,
+        path: str,
+        show_play_hint: bool = False,
+        overview_mode: str = MODE_STANDARD,
+        seekable: bool = True,
+    ) -> None:
         """Show the whole-recording spectrogram of *path*; clicking it seeks the playback."""
         if self._overview_dialog is not None:
             self._overview_dialog.close()
-        dlg = SdrOverviewDialog(Path(path), self, self._overview_click_mode, show_play_hint)
+        dlg = SdrOverviewDialog(
+            Path(path),
+            self,
+            self._overview_click_mode,
+            show_play_hint,
+            mode=overview_mode,
+            seekable=seekable,
+        )
         dlg.seek_requested.connect(self._on_overview_seek)
         dlg.click_mode_changed.connect(lambda m: setattr(self, "_overview_click_mode", m))
         dlg.destroyed.connect(lambda *_a: setattr(self, "_overview_dialog", None))

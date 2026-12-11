@@ -6,7 +6,9 @@ import datetime
 import sqlite3
 import struct
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
+from unittest.mock import MagicMock
 
 import numpy as np
 import pytest
@@ -300,6 +302,48 @@ def test_decode_button_in_fast_mode_asks_for_a_file(
     assert tab._fast_job is not None
     qtbot.waitUntil(lambda: tab._fast_job is None, timeout=60_000)
     assert tab._table.rowCount() == 3
+
+
+@pytest.mark.parametrize(
+    ("telemetry_mode", "overview_mode"),
+    [
+        (telemetry_tab_mod._MODE_AFSK, "wide"),
+        (telemetry_tab_mod._MODE_GR, "wide"),
+        (telemetry_tab_mod._MODE_HADES, "wide"),
+        (telemetry_tab_mod._MODE_CW, "narrow"),
+        (telemetry_tab_mod._MODE_LORA, "lora"),
+    ],
+)
+def test_decode_button_opens_the_spectrogram_in_the_mode_of_the_signals(
+    qtbot: QtBot,
+    conn: sqlite3.Connection,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    telemetry_mode: str,
+    overview_mode: str,
+) -> None:
+    tab = _tab(qtbot, conn)
+    tab._combo_mode.setCurrentIndex(tab._combo_mode.findText(telemetry_mode))
+    shown: list[tuple[str, str]] = []
+    opened: list[str] = []
+    tab._radio_control._sdr_control = SimpleNamespace(  # type: ignore[attr-defined]
+        show_recording_overview=lambda path, overview_mode: shown.append((path, overview_mode)),
+        open_recording=lambda overview_mode: opened.append(overview_mode),
+        overview_seek_done=MagicMock(),
+    )
+    chosen = tmp_path / "x.iq.wav"
+    monkeypatch.setattr(
+        telemetry_tab_mod.QFileDialog,
+        "getOpenFileName",
+        staticmethod(lambda *a, **k: (str(chosen), "")),
+    )
+    monkeypatch.setattr(tab, "_start_fast_decode", lambda _path: True)
+    tab._combo_decode_speed.setCurrentIndex(tab._combo_decode_speed.findData("fast"))
+    tab._on_decode_iq()
+    assert shown == [(str(chosen), overview_mode)]
+    tab._combo_decode_speed.setCurrentIndex(tab._combo_decode_speed.findData("normal"))
+    tab._on_decode_iq()
+    assert opened == [overview_mode]
 
 
 def test_fast_decode_hands_voice_packets_on_with_their_file_time(

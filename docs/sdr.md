@@ -2203,6 +2203,11 @@ SDR Control タブ再生行の「📂 Open…」で録音を開くと、再生�
     雑音の揺らぎが作る偽の筋も同じ割合で見えやすくなる**（+1 dB 級の判断は他の手掛かり、例えば 90 秒周期かどうかも使うこと）。
     背景には受信機の周波数特性のゆらぎによる縦縞が見えるようになる。
 
+- **Telemetry タブからの初期モード指定（2026-12-11）**: 「📂 Decode IQ Recording…」はテレメトリーのモードに合わせて開く
+  （AX.25・gr-satellites・HADES FSK は Wide、CW TLM は Narrow、LoRa は LoRa。`TelemetryTab._overview_mode()` →
+  `SdrControlWidget.open_recording(overview_mode=)`）。Speed「Fast」はデコード開始と同時に
+  `show_recording_overview()` で**表示専用**（`seekable=False`。クリックしても再生しない）の画面を開く。
+  Normal はクリックしてから再生位置が決まりデコードが始まる動きのまま。SDR Control の「Open…」と他タブは Standard。
 - **LoRa モード（2026-12-08 追加）**: 雑音より約 8 dB 低い LoRa パケットはどのスペクトログラムでも
   ほとんど写らないため、Wide の画像の上に**逆チャープで検出した送信を赤枠**で示す
   （`MODE_LORA`、`lora_phy.detect_stream()`）。枠は中心周波数 ± 帯域幅/2、縦は長いファイルでも

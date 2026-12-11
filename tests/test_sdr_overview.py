@@ -253,3 +253,17 @@ def test_burst_time_labels_never_overlap() -> None:
     assert (500, 200, "3:00") in placed  # a lone burst stays next to its box
     # no room left: the extra label is dropped rather than drawn over another
     assert len(layout_time_labels(labels, 500, 40, 2)) == 3
+
+
+def test_display_only_overview_starts_in_the_given_mode(tmp_path: Path, qtbot: QtBot) -> None:
+    from ui.sdr_overview_dialog import SdrOverviewDialog
+
+    p = tmp_path / "e.iq.wav"
+    _write_wav(p, _signal(10.0))
+    dlg = SdrOverviewDialog(p, mode="narrow", seekable=False)
+    qtbot.addWidget(dlg)
+    dlg.show()
+    qtbot.waitUntil(lambda: dlg._data is not None, timeout=10000)
+    assert dlg._data is not None and dlg._data.mode == "narrow"
+    assert dlg._mode_combo.currentData() == "narrow"
+    assert not dlg._click_combo.isVisible()
