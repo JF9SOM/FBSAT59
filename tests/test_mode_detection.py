@@ -63,6 +63,12 @@ def test_canvas_li2_matches_at_9600_only() -> None:
     assert not is_ax25_telemetry_transmitter({**li2, "baud": 5000000, "mode": "OQPSK"})
 
 
+def test_unisat7_tlm_matches_at_9600_only() -> None:
+    tlm = {"mode": "FSK", "baud": 9600, "description": "TLM", "norad_cat_id": 47945}
+    assert is_ax25_telemetry_transmitter(tlm)
+    assert not is_ax25_telemetry_transmitter({**tlm, "baud": 4800})
+
+
 def test_1200_baud_without_afsk_mode_does_not_match() -> None:
     xpdr = {"mode": "FM", "baud": 1200, "description": "Some AX.25 beacon"}
     assert not is_ax25_telemetry_transmitter(xpdr)

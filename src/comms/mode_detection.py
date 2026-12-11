@@ -197,6 +197,7 @@ def is_ax100_digi_transmitter(xpdr: dict[str, Any]) -> bool:
 # decoding a recording with the Telemetry tab's AX.25 mode) to send G3RUH-style AX.25 at the
 # given baud rate: NORAD id -> baud rates.
 _CONFIRMED_AX25_BAUDS: dict[int, frozenset[int]] = {
+    47945: frozenset({9600}),  # UNISAT-7, "TLM" (28 frames CRC-verified 2026-12-11)
     68418: frozenset({4800}),  # OPTISAT, "UHF 4k8 Telemetry" (decoded 2026-10-15)
     68635: frozenset({9600}),  # CANVAS, "AstroDev Li-2" (4 beacons CRC-verified 2026-10-22)
 }
