@@ -81,6 +81,20 @@ def is_sstv_transmitter(xpdr: dict[str, Any]) -> bool:
     return "SSTV" in desc or "SSDV" in desc or "IMAGING" in desc
 
 
+def is_sstv_tab_transmitter(xpdr: dict[str, Any]) -> bool:
+    """The transmitters the SSTV / SSDV tab offers in its Quick Comms Input combo.
+
+    ARICA-2 (NORAD 68796, SatNOGS 98329) sends pictures on a downlink SatNOGS
+    describes as "Camera Downlink", without "SSDV". This is kept apart from
+    is_sstv_transmitter() so that selecting that transmitter does not open the tab
+    by itself.
+    """
+    if is_sstv_transmitter(xpdr):
+        return True
+    desc = (xpdr.get("description") or "").upper()
+    return xpdr.get("norad_cat_id") in (68796, 98329) and "CAMERA" in desc
+
+
 def is_digital_voice_transmitter(xpdr: dict[str, Any]) -> bool:
     """The transmitters the Digital Voice tab listens to: HADES-SA (NORAD 68446)'s 800 bps
     GENESIS FSK downlink (CODEC2 voice, SSDV and telemetry) and its 200 bps one (CODEC2 voice
@@ -396,7 +410,7 @@ COMMS_TAB_CONFIG: dict[str, CommsTabConfig] = {
     "sstv": CommsTabConfig(
         show_input_source=True,
         freq_source="radio_control",
-        matcher=is_sstv_transmitter,
+        matcher=is_sstv_tab_transmitter,
         split_by_band=True,
     ),
     "cw": CommsTabConfig(show_input_source=False, freq_source="radio_control"),

@@ -486,6 +486,7 @@ from comms.mode_detection import (  # noqa: E402
     COMMS_TAB_CONFIG,
     band_input_value,
     get_norad_bands_matching,
+    is_sstv_tab_transmitter,
     is_sstv_transmitter,
     pick_transponder_for_band,
     split_input_value,
@@ -586,3 +587,14 @@ def test_get_norad_bands_matching() -> None:
 def test_9k6_aprs_digipeaters_join_the_aprs_list(norad: int, desc: str, expected: bool) -> None:
     xpdr = {"norad_cat_id": norad, "description": desc, "mode": "GFSK", "baud": 9600}
     assert is_aprs_transmitter(xpdr) is expected
+
+
+def test_arica2_camera_downlink_is_offered_by_the_sstv_tab() -> None:
+    camera = {
+        "norad_cat_id": 68796,
+        "description": "Mode U/U - Message Exchange + Camera Downlink",
+    }
+    assert is_sstv_tab_transmitter(camera)
+    assert not is_sstv_transmitter(camera)  # Radio Control does not open the tab by itself
+    assert not is_sstv_tab_transmitter({"norad_cat_id": 68796, "description": "Mode U - CW"})
+    assert not is_sstv_tab_transmitter({**camera, "norad_cat_id": 25544})

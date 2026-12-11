@@ -3567,7 +3567,7 @@ class MainWindow(QMainWindow):
         elif mode == "sstv":
             # SSTV / SSDV tab: the satellite's image transmitter (SSTV / SSDV / imaging).
             picked = mode_detection.pick_preferred_transponder_index(
-                transmitters, mode_detection.is_sstv_transmitter
+                transmitters, mode_detection.is_sstv_tab_transmitter
             )
             if picked is not None:
                 best_idx = picked
@@ -3648,7 +3648,7 @@ class MainWindow(QMainWindow):
             norad == self._selected_norad
             and current is not None
             and current.get("norad_cat_id") == norad
-            and mode_detection.is_sstv_transmitter(current)
+            and mode_detection.is_sstv_tab_transmitter(current)
         ):
             return
         self._select_telemetry_satellite(norad, "sstv")
