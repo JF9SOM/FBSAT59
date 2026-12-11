@@ -10,7 +10,7 @@ import httpx
 import pytest
 
 from data.database import init_database
-from data.tle_manager import _probe_reachable, apply_stale_tle_rule
+from data.tle_manager import TLEManager, _probe_reachable, apply_stale_tle_rule
 
 
 def _add(conn: sqlite3.Connection, norad: int, epoch: str, source: str = "satnogs") -> None:
@@ -69,3 +69,13 @@ def test_a_stale_satellite_is_left_out_of_autotrack(tmp_path) -> None:  # noqa: 
 def test_a_host_that_does_not_answer_is_unreachable(error: type[httpx.TransportError]) -> None:
     with patch("httpx.AsyncClient.get", AsyncMock(side_effect=error("x"))):
         assert not asyncio.run(_probe_reachable("https://example.invalid/", {}))
+
+
+def test_a_recovered_host_can_be_queried_again_at_once(tmp_path) -> None:  # noqa: ANN001
+    manager = TLEManager(init_database(tmp_path / "r.db"))
+    manager._satnogs_breaker.record_error(blocked=True)  # what a skipped fetch records
+
+    manager.host_recovered("SATNOGS")
+
+    assert not manager._satnogs_breaker.tripped
+    assert manager.is_active_tle_retry_due()

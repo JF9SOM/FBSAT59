@@ -1126,3 +1126,7 @@ SatNOGS が TCP 接続は受け付けるのに何も返さない状態があっ�
 （読み取りタイムアウト・切断を含む）をすべて不通にする。`sync_satellite_names()` が途中で失敗した場合は
 `sync_log` に成功を残さず（次の起動で再試行）、`failed` を返す。起動時と手動の TLE 更新は、応答しなかった
 ホストを同期後もステータスバーに表示し続ける（`MainWindow._unreachable_message()`）。
+
+接続できないホストがステータスバーに出ている間は、10 分ごと（`MainWindow._HOST_RECHECK_MS`）にそのホストだけを
+確認し直す。応答があれば `TLEManager.host_recovered()`（サーキットブレーカーの解除と TLE 取得の再実行予約）の後、
+起動時と同じ `_refresh_satellite_names_sync()` を走らせる。表示はその結果で消えるか更新される。

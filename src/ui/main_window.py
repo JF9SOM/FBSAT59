@@ -998,6 +998,8 @@ class MainWindow(QMainWindow):
         # independent _fetch_all() thread racing the first one over the same
         # 6 sources -- confirmed via a real log, 2026-08-10.
         self._tle_fetch_in_progress = False
+        # Hosts the status bar currently reports as unreachable; see _recheck_hosts().
+        self._down_hosts: list[str] = []
         # Set to True in closeEvent so background threads stop gracefully
         self._shutdown_flag = threading.Event()
         self._amsat_fetcher = AMSATStatusFetcher(conn)
@@ -1267,6 +1269,10 @@ class MainWindow(QMainWindow):
         self._timer.timeout.connect(self._on_tick)
         self._timer.start(1000)
         ui_hang_watchdog.start()
+
+        self._host_recheck_timer = QTimer(self)
+        self._host_recheck_timer.timeout.connect(self._on_host_recheck_timer)
+        self._host_recheck_timer.start(self._HOST_RECHECK_MS)
 
         # Rotator AZ/EL updates run on their own timer, decoupled from
         # self._timer's fixed 1s display refresh, so the "Cycle" dropdown
@@ -1699,13 +1705,41 @@ class MainWindow(QMainWindow):
 
             QApplication.setWindowIcon(icon)
 
-    @staticmethod
-    def _unreachable_message(down: list[str]) -> str:
+    # How often the hosts shown as unreachable are asked again.
+    _HOST_RECHECK_MS = 10 * 60 * 1000
+
+    def _unreachable_message(self, down: list[str]) -> str:
         """Status bar text left after a sync: the hosts that did not answer, if any."""
+        self._down_hosts = list(dict.fromkeys(down))
         if not down:
             return ""
-        hosts = "/".join(dict.fromkeys(down))
+        hosts = "/".join(self._down_hosts)
         return f"❌ {_('Cannot connect to {hosts}').format(hosts=hosts)}"
+
+    def _on_host_recheck_timer(self) -> None:
+        """Ask the unreachable hosts again, in the background."""
+        if not self._down_hosts or self._tle_fetch_in_progress or self._shutdown_flag.is_set():
+            return
+        # also keeps Update TLE from running over the re-sync
+        self._tle_fetch_in_progress = True
+        threading.Thread(target=self._recheck_hosts, daemon=True).start()
+
+    def _recheck_hosts(self) -> None:
+        """Run the startup sync again once a host shown as unreachable answers."""
+        probes = {
+            "CelesTrak": self._tle_manager.is_celestrak_bulk_group_reachable,
+            "SATNOGS": self._tle_manager.is_satnogs_reachable,
+        }
+        try:
+            recovered = [host for host in self._down_hosts if asyncio.run(probes[host]())]
+            if not recovered:
+                return
+            logger.info("Reachable again: %s", recovered)
+            for host in recovered:
+                self._tle_manager.host_recovered(host)
+            self._refresh_satellite_names_sync()
+        finally:
+            self._tle_fetch_in_progress = False
 
     def _on_sync_progress(self, text: str) -> None:
         """Update the sync progress label in the status bar (called on UI thread)."""
@@ -2376,7 +2410,7 @@ class MainWindow(QMainWindow):
                         logger.info("Community transmitters loaded: %s", comm)
                 except Exception as exc:
                     logger.warning("Community transmitter load failed: %s", exc)
-                self._sync_progress.emit("")
+                self._sync_progress.emit(self._unreachable_message(down))
                 return
             # One host is still reachable — show the error briefly, then let
             # that host's own steps below overwrite it with real progress.
@@ -7670,7 +7704,7 @@ class MainWindow(QMainWindow):
                     self._sync_progress.emit(f"❌ {msg}")
                     if len(down) == 2:
                         _time.sleep(10.0)
-                        self._sync_progress.emit("")
+                        self._sync_progress.emit(self._unreachable_message(down))
                         return
                     # One host is still reachable — show the error briefly,
                     # then let that host's own steps below overwrite it.

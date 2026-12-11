@@ -323,6 +323,11 @@ class _ErrorCountBreaker:
         self._prune(now)
         return len(self._error_times) >= self._error_limit
 
+    def reset(self) -> None:
+        """Forget the errors: the host was silent and answers again."""
+        self._error_times.clear()
+        self._blocked_until = None
+
     def record_error(self, *, blocked: bool = False) -> None:
         now = datetime.now(UTC)
         if blocked:
@@ -482,6 +487,13 @@ class TLEManager:
     # ------------------------------------------------------------------ #
     # Update
     # ------------------------------------------------------------------ #
+
+    def host_recovered(self, host: str) -> None:
+        """Let a host ("CelesTrak" or "SATNOGS") that did not answer be queried again."""
+        breaker = self._satnogs_breaker if host == "SATNOGS" else self._celestrak_breaker
+        breaker.reset()
+        # the TLE fetch skipped while it was silent is due again
+        self.set_active_tle_retry_after(datetime.now(UTC))
 
     async def is_celestrak_bulk_group_reachable(self) -> bool:
         """Single fail-fast reachability probe for the CelesTrak bulk
