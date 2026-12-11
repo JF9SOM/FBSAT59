@@ -4596,6 +4596,10 @@ class TelemetryTab(QWidget):
     # SatNOGS DB upload (footer controls)
     # ------------------------------------------------------------------ #
 
+    def showEvent(self, event: Any) -> None:  # noqa: N802
+        super().showEvent(event)
+        self._refresh_satnogs_toggle()  # the SSTV/SSDV tab may have switched it
+
     def _refresh_satnogs_toggle(self) -> None:
         """Sync the toggle button's checked state / label / colour from the
         saved ``satnogs_upload_settings``."""

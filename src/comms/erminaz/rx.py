@@ -157,14 +157,14 @@ class ErminazFileDecoder(QThread):
 
         job = ErminazFileDecoder(path)
         job.progress.connect(show)       # (float 0..1, int frames so far)
-        job.frame_found.connect(use)     # (bytes: a 223 octet TM frame)
+        job.frame_found.connect(use)     # (bytes: 223 octet TM frame, float: seconds in)
         job.decoded.connect(done)        # (recording seconds, elapsed seconds, frames)
         job.failed.connect(error)        # (str)
         job.start()
         job.cancel()                     # stops early; decoded is then not emitted
     """
 
-    frame_found: Signal = Signal(bytes)
+    frame_found: Signal = Signal(bytes, float)
     progress: Signal = Signal(float, int)
     decoded: Signal = Signal(float, float, int)
     failed: Signal = Signal(str)
@@ -202,7 +202,7 @@ class ErminazFileDecoder(QThread):
                     return
                 for frame in stream.feed(block):
                     frames += 1
-                    self.frame_found.emit(frame.payload)
+                    self.frame_found.emit(frame.payload, frame.start_s)
                 done += len(block)
                 now = time.monotonic()
                 if now - last_report >= self._PROGRESS_INTERVAL_S:
@@ -211,7 +211,7 @@ class ErminazFileDecoder(QThread):
             # Silence completes the last window, so a frame at the very end is not lost.
             for frame in stream.feed(np.zeros(int(4 * info.sample_rate), dtype=np.complex64)):
                 frames += 1
-                self.frame_found.emit(frame.payload)
+                self.frame_found.emit(frame.payload, frame.start_s)
         except (OSError, ValueError) as exc:
             self.failed.emit(str(exc))
             return

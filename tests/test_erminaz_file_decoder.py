@@ -52,7 +52,7 @@ def test_file_decoder_recovers_ssdv_packets(tmp_path: Path) -> None:
     frames: list[bytes] = []
     done: list[tuple[float, float, int]] = []
     job = ErminazFileDecoder(path)
-    job.frame_found.connect(frames.append)
+    job.frame_found.connect(lambda frame, _t: frames.append(frame))
     job.decoded.connect(lambda dur, el, n: done.append((dur, el, n)))
     job.run()  # in this thread: the signals are delivered at once
 

@@ -7,6 +7,7 @@ import sqlite3
 import subprocess
 import sys
 import types
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -1510,7 +1511,7 @@ def test_arica2_bar_stores_picture_packets_only_when_arica2_is_picked(
 class _FakeFskFileJob(QObject):
     """The 2FSK decoder takes only the path and reports packets."""
 
-    packet_found = Signal(bytes, bool)
+    packet_found = Signal(bytes, bool, float)
     progress = Signal(float, int)
     decoded = Signal(float, float, int)
     failed = Signal(str)
@@ -1551,3 +1552,97 @@ def test_fast_decode_progress_is_shown_next_to_the_help_mark(
     assert tab._start_fast_decode(tmp_path / "rec.iq.wav") is True
     tab._mode_combo.setCurrentText("SSTV")
     assert label.text() == ""
+
+
+class _RecordingUploader:
+    def __init__(self) -> None:
+        self.sent: list[tuple[bytes, int, datetime]] = []
+
+    def submit(
+        self, conn: Any, raw: bytes, norad: int, when: datetime, on_result: Any = None
+    ) -> bool:
+        self.sent.append((raw, norad, when))
+        return True
+
+
+@pytest.fixture
+def uploader(conn: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch) -> _RecordingUploader:
+    import ui.sstv_tab as mod
+
+    rows = {
+        "callsign": "N0CALL",
+        "observer_location": '{"latitude_deg": 35.0, "longitude_deg": 139.0}',
+        "satnogs_upload_settings": '{"enabled": false, "api_key": "k"}',
+    }
+    conn.executemany("INSERT INTO app_settings (key, value) VALUES (?, ?)", rows.items())
+    rec = _RecordingUploader()
+    monkeypatch.setattr(mod, "get_satnogs_uploader", lambda: rec)
+    return rec
+
+
+def test_satnogs_switch_is_left_of_stored_images_and_shared(
+    tab: SstvTab, conn: sqlite3.Connection, uploader: _RecordingUploader
+) -> None:
+    from comms.telemetry.satnogs_uploader import load_satnogs_upload_settings
+
+    button = tab._btn_satnogs_toggle
+    row = next(
+        lay
+        for lay in (tab.layout().itemAt(i).layout() for i in range(tab.layout().count()))
+        if lay is not None and lay.indexOf(tab._stored_btn) >= 0
+    )
+    assert row.indexOf(button) == row.indexOf(tab._stored_btn) - 1
+    assert button.text().endswith("OFF")
+    tab._upload_frame(b"\x01\x02", 68796)
+    assert uploader.sent == []
+
+    button.click()
+    assert button.text().endswith("ON")
+    assert load_satnogs_upload_settings(conn)["enabled"] is True
+    tab._upload_frame(b"\x01\x02", 68796)
+    tab._upload_frame(b"\x01\x02", 68796)  # the same reception again
+    assert [(raw, norad) for raw, norad, _when in uploader.sent] == [(b"\x01\x02", 68796)]
+
+
+def test_received_frames_are_uploaded_but_pasted_hex_is_not(
+    tab: SstvTab, uploader: _RecordingUploader
+) -> None:
+    tab._btn_satnogs_toggle.click()
+    tab._mode_combo.setCurrentText("SSDV (GEOSCAN 9k6)")
+    tab._on_gr_frame(b"\x12\x34\x56")
+    assert [(raw, norad) for raw, norad, _when in uploader.sent] == [(b"\x12\x34\x56", 67284)]
+
+    tab._raw_edit.setPlainText("AA BB CC DD EE FF 00 11 22 33 44 55 66 77 88 99 AA BB")
+    tab._on_hex_pasted()
+    assert len(uploader.sent) == 1
+
+
+def test_fast_decoded_frames_carry_the_recording_time(
+    tab: SstvTab, uploader: _RecordingUploader, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    import comms.sstv.fsk_ssdv as fsk_mod
+    from tests.test_ssdv import make_packet
+
+    _FakeFskFileJob.created.clear()
+    monkeypatch.setattr(fsk_mod, "FskSsdvFileDecoder", _FakeFskFileJob)
+    tab._btn_satnogs_toggle.click()
+    tab._mode_combo.setCurrentText("SSDV (2FSK 800/200bps)")
+
+    assert tab._start_fast_decode(tmp_path / "20261211T052600Z.iq.wav") is True
+    from sdr.file_device import parse_start_time_from_filename
+
+    start = parse_start_time_from_filename("20261211T052600Z.iq.wav")
+    assert start is not None
+    packet = make_packet(pid=0)
+    job = _FakeFskFileJob.created[0]
+    job.packet_found.emit(packet, True, 12.5)
+    job.decoded.emit(60.0, 1.0, 1)
+    assert uploader.sent == [(packet, 68446, start + timedelta(seconds=12.5))]
+
+    # No start time in the file name: nothing is sent, and the tab says so.
+    assert tab._start_fast_decode(tmp_path / "rec.iq.wav") is True
+    job = _FakeFskFileJob.created[1]
+    job.packet_found.emit(make_packet(pid=1), True, 1.0)
+    job.decoded.emit(60.0, 1.0, 1)
+    assert len(uploader.sent) == 1
+    assert "not sent to SatNOGS" in tab._decode_progress_label.text()

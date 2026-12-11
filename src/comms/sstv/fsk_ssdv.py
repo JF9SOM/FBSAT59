@@ -101,6 +101,7 @@ class FskSsdvPacket(NamedTuple):
 
     data: bytes  # 256 bytes, starting with 55 66
     verified: bool  # CRC-32 valid (no bit errors); False = left to ssdv's RS decoder
+    time_s: float = 0.0  # sync word, seconds from the first sample fed
 
 
 def crc_ok(packet: bytes) -> bool:
@@ -322,10 +323,11 @@ def decode_window(
         if errors > _MAX_SYNC_ERRORS_VERIFIED:
             continue
         packet = PACKET_PREFIX + np.packbits(bits[16:]).tobytes()
+        at = float(phase + index * sps) / WORK_RATE
         if crc_ok(packet):
-            packets.append(FskSsdvPacket(packet, True))
+            packets.append(FskSsdvPacket(packet, True, at))
         elif errors <= _MAX_SYNC_ERRORS_UNVERIFIED and header_plausible(packet):
-            packets.append(FskSsdvPacket(packet, False))
+            packets.append(FskSsdvPacket(packet, False, at))
     return packets
 
 
@@ -342,9 +344,12 @@ class FskSsdvStream:
         self._decimator = Decimator(self._rate)
         self._buf = np.zeros(0, dtype=np.complex64)
         self._slow_buf = np.zeros(0, dtype=np.complex64)
+        self._dropped = 0  # samples removed from the front of self._buf
+        self._slow_dropped = 0
 
     def reset(self) -> None:
         """Forget buffered samples."""
+        self._dropped = self._slow_dropped = 0
         self._buf = np.zeros(0, dtype=np.complex64)
         self._slow_buf = np.zeros(0, dtype=np.complex64)
         self._decimator = Decimator(self._rate)
@@ -363,11 +368,18 @@ class FskSsdvStream:
             self._slow_buf = np.concatenate([self._slow_buf, y])
         out: list[FskSsdvPacket] = []
         while len(self._buf) >= _WINDOW:
-            out.extend(decode_window(self._buf[:_WINDOW]))
+            t0 = self._dropped / WORK_RATE
+            out.extend(p._replace(time_s=t0 + p.time_s) for p in decode_window(self._buf[:_WINDOW]))
             self._buf = self._buf[_STEP:]
+            self._dropped += _STEP
         while len(self._slow_buf) >= _SLOW_WINDOW:
-            out.extend(decode_window_slow(self._slow_buf[:_SLOW_WINDOW]))
+            t0 = self._slow_dropped / WORK_RATE
+            out.extend(
+                p._replace(time_s=t0 + p.time_s)
+                for p in decode_window_slow(self._slow_buf[:_SLOW_WINDOW])
+            )
             self._slow_buf = self._slow_buf[_SLOW_STEP:]
+            self._slow_dropped += _SLOW_STEP
         return out
 
 
@@ -437,7 +449,7 @@ class FskSsdvFileDecoder(QThread):
     -----
     job = FskSsdvFileDecoder(path)
     job.progress.connect(show)          # (float 0..1, int packets so far)
-    job.packet_found.connect(consumer)  # (bytes: 256-byte packet, bool: CRC valid)
+    job.packet_found.connect(consumer)  # (bytes: packet, bool: CRC valid, float: seconds in)
     job.decoded.connect(done)           # (float: recording seconds, float: elapsed, int packets)
     job.failed.connect(error)           # (str)
     job.start()
@@ -445,7 +457,7 @@ class FskSsdvFileDecoder(QThread):
     job.cancel()                        # stops early; decoded is then not emitted
     """
 
-    packet_found: Signal = Signal(bytes, bool)
+    packet_found: Signal = Signal(bytes, bool, float)
     progress: Signal = Signal(float, int)
     decoded: Signal = Signal(float, float, int)
     failed: Signal = Signal(str)
@@ -485,7 +497,7 @@ class FskSsdvFileDecoder(QThread):
                     return
                 for packet in stream.feed(block):
                     packets += 1
-                    self.packet_found.emit(packet.data, packet.verified)
+                    self.packet_found.emit(packet.data, packet.verified, packet.time_s)
                 done += len(block)
                 now = time.monotonic()
                 if now - last_report >= self._PROGRESS_INTERVAL_S:
@@ -495,7 +507,7 @@ class FskSsdvFileDecoder(QThread):
             silence = np.zeros(int(8 * info.sample_rate), dtype=np.complex64)
             for packet in stream.feed(silence):
                 packets += 1
-                self.packet_found.emit(packet.data, packet.verified)
+                self.packet_found.emit(packet.data, packet.verified, packet.time_s)
         except OSError as exc:
             self.failed.emit(str(exc))
             return

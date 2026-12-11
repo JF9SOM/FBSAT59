@@ -1715,6 +1715,18 @@ UmKA-1 の画像を専用 FM 復調で再生したところ、先頭の約 40 �
   `_show_decode_progress()`。文言は Telemetry タブと同じ）。状態行 `_status_label`（`_StatusSink`）は非表示のままで、
   それまで進行状況は画面のどこにも出ていなかった。モード切替で消える。通常速度（実時間再生）では表示しない。
 
+#### SSTV/SSDV タブの SatNOGS アップロード（2026-12-11）
+
+下端の「📚 Stored Images…」の左に `SatNOGS Upload: ON/OFF`（`_btn_satnogs_toggle`）。設定は Telemetry タブと**共通**
+（`satnogs_upload_settings`。API キーは Telemetry タブの API ボタンで入力）で、両タブは `showEvent` で表示を同期する。
+- 受信したフレームを全部送る（SSDV でないフレームも）: AX.25 はフレーム全体、gr-satellites は KISS の生フレーム、
+  2FSK は CRC／RS で正しい 256 バイトの SSDV パケット、ERMINAZ-2 は 223 バイトの TM フレーム。
+- 送らないもの: HEX 貼り付け・CSV 取込・保存済み画像・MP3 デコード（アナログ SSTV）、開始時刻がファイル名にない録音。
+- 高速デコードの時刻は「録音の開始時刻＋録音内の位置」。そのため `FskSsdvFileDecoder.packet_found` と
+  `ErminazFileDecoder.frame_found` に秒数の引数を追加した（`FskSsdvPacket.time_s`）。
+- 同じフレームを 10 秒以内の時刻で再度受けた場合は送らない（同じ録音の再デコード。アプリ起動中のみ記憶）。
+  Telemetry タブとの間の重複排除はしていない（両タブで同じ AX.25 受信を動かすと二重に送る）。
+
 #### タブ UI 設計
 
 ```

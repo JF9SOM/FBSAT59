@@ -9542,3 +9542,14 @@ msgstr "LoRa — 受信待機中（パケットは最大20秒遅れて表示さ�
 
 msgid "Mule 4T telemetry"
 msgstr "Mule 4T テレメトリー"
+
+msgid ""
+"Upload every received frame to the SatNOGS DB (SiDS). Shared with the\n"
+"Telemetry tab's switch. Needs a SatNOGS DB API key (API button of the\n"
+"Telemetry tab) plus your callsign and station location (File → Set QTH).\n"
+"Pasted hex, imported CSV and stored pictures are never uploaded."
+msgstr ""
+"受信したすべてのフレームを SatNOGS DB へ送信します（SiDS）。テレメトリー\n"
+"タブのスイッチと共通です。SatNOGS DB の API キー（テレメトリータブの API\n"
+"ボタン）と、コールサイン・自局位置（File → Set QTH）が必要です。\n"
+"貼り付けた HEX、CSV 取込、保存済み画像は送信しません。"

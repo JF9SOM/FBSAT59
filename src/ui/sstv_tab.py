@@ -17,7 +17,8 @@ import contextlib
 import logging
 import os
 import re
-from datetime import UTC, datetime
+from collections.abc import Iterator
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -51,6 +52,7 @@ from comms.aprs.engine import (
     resolve_ax25_modem,
 )
 from comms.arica2.image_restore import ARICA2_NORADS
+from comms.signal_clock import signal_time
 from comms.sstv.csv_import import CsvExtract, extract_from_csv, read_csv_frames
 from comms.sstv.file_decoder import SOUNDFILE_AVAILABLE, load_audio_mono
 from comms.sstv.packet_store import (
@@ -65,6 +67,12 @@ from comms.sstv.ssdv import (
     find_dslwp_packet,
     find_ssdv_packet,
     format_hex_line,
+)
+from comms.telemetry.satnogs_uploader import (
+    get_satnogs_uploader,
+    load_satnogs_upload_settings,
+    save_satnogs_upload_settings,
+    upload_blocker,
 )
 from data import norad_alias
 from i18n import _
@@ -114,6 +122,8 @@ _ALWAYS_LISTED_NORADS = (_FSK_SSDV_NORAD, _GR_SSDV_NORAD, _GEOSCAN_SSDV_NORAD)
 _LAST_SAT_KEY = "sstv_last_satellite"
 # app_settings key of the Speed choice (Normal / Fast) for IQ recordings
 _DECODE_SPEED_KEY = "sstv_decode_speed"
+# The same frame received within this time is one reception (a recording decoded again)
+_UPLOAD_DUPLICATE_S = 10.0
 
 
 logger = logging.getLogger(__name__)
@@ -264,6 +274,9 @@ class SstvTab(QWidget):
     # Emitted when the user picks a satellite in the satellite combo.
     satellite_selected = Signal(int)
 
+    # SatNOGS's answer to one upload, emitted from the uploader's thread
+    _upload_result = Signal(bool, int, str)
+
     def __init__(
         self,
         conn: Any,
@@ -305,6 +318,14 @@ class SstvTab(QWidget):
         self._arica2_panel: Arica2ImagePanel | None = None
         self._arica2_items: dict[int, _ThumbnailItem] = {}  # image set -> history item
         self._fast_job: Any | None = None  # IQ-file decode worker (Speed "Fast")
+        # Fast decode: the recording's start (from its file name) and whether it is known,
+        # and the reception time of the frame being handled (None: live / replay).
+        self._fast_start = datetime.now(UTC)
+        self._fast_time_known = False
+        self._frame_when: datetime | None = None
+        # Frames handed to SatNOGS this run: (norad, frame) -> reception times
+        self._sent_frames: dict[tuple[int, bytes], list[datetime]] = {}
+        self._warned_upload: set[str] = set()  # upload problems already shown
         self._active_group: dict[str, int] = {}  # packet kind -> group the decoder holds
         self._audio_active: bool = False  # soundcard RX subscribed via AudioDeviceManager
         self._audio_device: int | None = None  # device used for the active subscription
@@ -557,6 +578,23 @@ class SstvTab(QWidget):
         # buttons don't end up with slightly different vertical sizes (Qt's
         # default sizeHint varies a little with text/emoji glyph metrics).
         _bottom_btn_style = "padding: 4px 10px;"
+
+        # The same switch (and setting) as the Telemetry tab's footer
+        self._btn_satnogs_toggle = QPushButton()
+        self._btn_satnogs_toggle.setCheckable(True)
+        self._btn_satnogs_toggle.setFixedHeight(30)
+        self._btn_satnogs_toggle.setToolTip(
+            _(
+                "Upload every received frame to the SatNOGS DB (SiDS). Shared with the\n"
+                "Telemetry tab's switch. Needs a SatNOGS DB API key (API button of the\n"
+                "Telemetry tab) plus your callsign and station location (File → Set QTH).\n"
+                "Pasted hex, imported CSV and stored pictures are never uploaded."
+            )
+        )
+        self._refresh_satnogs_toggle()
+        self._btn_satnogs_toggle.toggled.connect(self._on_satnogs_toggled)
+        self._upload_result.connect(self._on_upload_result)
+        bottom.addWidget(self._btn_satnogs_toggle)
 
         self._stored_btn = QPushButton(_("📚 Stored Images…"))
         self._stored_btn.setFixedHeight(30)
@@ -1266,6 +1304,7 @@ class SstvTab(QWidget):
 
     def _on_gr_frame(self, raw: bytes) -> None:
         """A frame from gr_satellites: show it as hex, feed any VC1 SSDV packet in it."""
+        self._upload_frame(raw, self._gr_mode_norad())
         self._raw_edit.append_frame(raw)
         self._ssdv_frames += 1
         if self._mode_combo.currentText() == _MODE_GEOSCAN_SSDV:
@@ -1326,7 +1365,7 @@ class SstvTab(QWidget):
             self._fsk_demod.stop()
             self._fsk_demod = None
 
-    def _on_fsk_packet(self, packet: bytes, verified: bool) -> None:
+    def _on_fsk_packet(self, packet: bytes, verified: bool, seconds: float | None = None) -> None:
         """A 256-byte SSDV packet from the 2FSK demodulator: show it, keep it, feed the decoder.
 
         Only packets that are good (CRC-32 right, or right after Reed-Solomon repair) are
@@ -1335,6 +1374,9 @@ class SstvTab(QWidget):
         self._raw_edit.append_frame(packet)
         self._ssdv_frames += 1
         valid = packet if verified else validate_packet(packet)
+        if valid is not None:  # a bit-errored packet is never uploaded
+            with self._at_recording_time(seconds):
+                self._upload_frame(valid, _FSK_SSDV_NORAD)
         if valid is not None and self._store_and_feed(
             KIND_STANDARD, valid, _FSK_SSDV_NORAD, self._ensure_ssdv_decoder()
         ):
@@ -1393,12 +1435,14 @@ class SstvTab(QWidget):
         """A 223 octet TM frame from the live demodulator."""
         self._on_erminaz_fast_frame(rx.payload)
 
-    def _on_erminaz_fast_frame(self, frame: bytes) -> None:
+    def _on_erminaz_fast_frame(self, frame: bytes, seconds: float | None = None) -> None:
         """A 223 octet TM frame: join the space packets, use the SSDV ones (APID 500)."""
         from comms.erminaz.spp import TmReassembler, ssdv_packets
 
         if self._erminaz_reassembler is None:
             self._erminaz_reassembler = TmReassembler()
+        with self._at_recording_time(seconds):
+            self._upload_frame(frame, self._erminaz_norad())
         for packet in ssdv_packets(self._erminaz_reassembler.feed(frame)):
             self._on_erminaz_packet(packet)
 
@@ -1411,19 +1455,126 @@ class SstvTab(QWidget):
         self._raw_edit.append_frame(packet)
         self._ssdv_frames += 1
         valid = validate_packet(packet)
-        selected = self._sat_combo.currentData()
-        if (
-            isinstance(selected, int)
-            and norad_alias.original_norad(selected) in _ERMINAZ_SSDV_NORADS
-        ):
-            norad = selected
-        else:
-            norad = norad_alias.tracked_norad(self._conn, _ERMINAZ_SSDV_NORADS[0])
+        norad = self._erminaz_norad()
         if valid is not None and self._store_and_feed(
             KIND_STANDARD, valid, norad, self._ensure_ssdv_decoder()
         ):
             self._ssdv_packets += 1
         self._update_raw_count()
+
+    def _erminaz_norad(self) -> int:
+        """The ERMINAZ-2 satellite picked in the combo, else the first one."""
+        selected = self._sat_combo.currentData()
+        if (
+            isinstance(selected, int)
+            and norad_alias.original_norad(selected) in _ERMINAZ_SSDV_NORADS
+        ):
+            return selected
+        return norad_alias.tracked_norad(self._conn, _ERMINAZ_SSDV_NORADS[0])
+
+    # ------------------------------------------------------------------ #
+    # SatNOGS DB upload of received frames
+    # ------------------------------------------------------------------ #
+
+    def _refresh_satnogs_toggle(self) -> None:
+        """Button state / label / colour from the saved setting (as in the Telemetry tab)."""
+        on = False
+        if hasattr(self._conn, "execute"):
+            with contextlib.suppress(Exception):
+                on = bool(load_satnogs_upload_settings(self._conn).get("enabled"))
+        self._btn_satnogs_toggle.blockSignals(True)
+        self._btn_satnogs_toggle.setChecked(on)
+        self._btn_satnogs_toggle.blockSignals(False)
+        self._btn_satnogs_toggle.setText(
+            _("SatNOGS Upload: ON") if on else _("SatNOGS Upload: OFF")
+        )
+        colour = "#27ae60" if on else "#7f8c8d"
+        self._btn_satnogs_toggle.setStyleSheet(
+            f"QPushButton {{ background-color: {colour}; color: white; padding: 3px 10px; }}"
+        )
+
+    def _on_satnogs_toggled(self, checked: bool) -> None:
+        if not hasattr(self._conn, "execute"):
+            return
+        settings = load_satnogs_upload_settings(self._conn)
+        settings["enabled"] = checked
+        save_satnogs_upload_settings(self._conn, settings)
+        self._refresh_satnogs_toggle()
+        self._warned_upload.clear()
+        if checked:
+            self._warn_upload_blocker()
+
+    def _warn_upload_blocker(self) -> None:
+        """Say (once) why the switch is on but nothing can be sent."""
+        blocker = upload_blocker(self._conn)
+        missing = {
+            "no_api_key": _("API key"),
+            "no_callsign": _("callsign"),
+            "no_location": _("station location"),
+        }.get(blocker or "")
+        if missing and missing not in self._warned_upload:
+            self._warned_upload.add(missing)
+            self._show_decode_progress(
+                "⚠ " + _("SatNOGS Upload is on but not sending — missing: ") + missing, "#f39c12"
+            )
+
+    @contextlib.contextmanager
+    def _at_recording_time(self, seconds: float | None) -> Iterator[None]:
+        """Frames handled inside were received *seconds* into the fast-decoded recording."""
+        if seconds is not None:
+            self._frame_when = self._fast_start + timedelta(seconds=float(seconds))
+        try:
+            yield
+        finally:
+            self._frame_when = None
+
+    def _upload_frame(self, frame: bytes, norad: int) -> None:
+        """Queue a received frame for the SatNOGS DB with its real reception time."""
+        if not frame or norad <= 0 or not hasattr(self._conn, "execute"):
+            return
+        try:
+            blocker = upload_blocker(self._conn)
+        except Exception:
+            logger.exception("SatNOGS upload: could not read the settings")
+            return
+        if blocker is not None:
+            self._warn_upload_blocker()  # silent when the switch is off
+            return
+        if self._frame_when is not None:
+            when, reliable = self._frame_when, self._fast_time_known
+        else:
+            when, reliable = signal_time(self._find_sdr_pipeline())
+        if not reliable:
+            return  # a recording with no start time: it would be published with a wrong one
+        times = self._sent_frames.setdefault((norad, frame), [])
+        if any(abs((when - t).total_seconds()) < _UPLOAD_DUPLICATE_S for t in times):
+            return  # the same recording decoded again
+        signal = self._upload_result
+
+        def report(accepted: bool, status: int, body: str) -> None:
+            with contextlib.suppress(RuntimeError):  # the tab was closed meanwhile
+                signal.emit(accepted, status, body)
+
+        if get_satnogs_uploader().submit(self._conn, frame, norad, when, on_result=report):
+            times.append(when)
+
+    def _on_upload_result(self, accepted: bool, status: int, body: str) -> None:
+        """Show SatNOGS's refusal of an upload (once per switch-on)."""
+        if accepted or "failed" in self._warned_upload:
+            return
+        self._warned_upload.add("failed")
+        detail = body.strip()[:200]
+        if status:
+            text = _("SatNOGS rejected the upload (HTTP {status}): {detail}").format(
+                status=status, detail=detail
+            )
+        else:
+            text = _("SatNOGS upload failed: {detail}").format(detail=detail)
+        self._show_decode_progress("⚠ " + text, "#e74c3c")
+
+    def showEvent(self, event: Any) -> None:  # noqa: N802
+        super().showEvent(event)
+        self._refresh_satnogs_toggle()  # the Telemetry tab may have switched it
 
     # ------------------------------------------------------------------ #
     # Stored packets (pictures built from several passes)
@@ -1608,6 +1759,8 @@ class SstvTab(QWidget):
 
     def _on_ax25_frame(self, raw: bytes) -> None:
         """A live AX.25 (or bare HDLC) frame: show it as hex, feed any SSDV packet in it."""
+        picked = self._sat_combo.currentData()
+        self._upload_frame(raw, picked if isinstance(picked, int) else self._norad)
         self._raw_edit.append_frame(raw)
         self._ssdv_frames += 1
         if self._arica2_panel is not None and self._arica2_active():
@@ -1879,6 +2032,11 @@ class SstvTab(QWidget):
 
     def _start_fast_decode(self, path: Path) -> bool:
         """Start decoding *path* in a worker thread; False (reason on screen) if it cannot."""
+        from sdr.file_device import parse_start_time_from_filename
+
+        start = parse_start_time_from_filename(path.name)
+        self._fast_time_known = start is not None
+        self._fast_start = start or datetime.now(UTC)
         if self._mode_combo.currentText() in _GR_MODES:
             from comms.telemetry.gr_satellites_backend import detect_gr_satellites
             from comms.telemetry.gr_satellites_file import GrFileDecoder
@@ -1935,15 +2093,17 @@ class SstvTab(QWidget):
         job.start()
         return True
 
-    def _on_gr_fast_frame(self, _text: str, _seconds: float, raw: bytes) -> None:
+    def _on_gr_fast_frame(self, _text: str, seconds: float, raw: bytes) -> None:
         """One frame of a gr_satellites fast decode (empty when its bytes were not paired)."""
         if self._fast_job is not None and raw:
-            self._on_gr_frame(raw)
+            with self._at_recording_time(seconds):
+                self._on_gr_frame(raw)
 
-    def _on_ax25_fast_frame(self, frame: bytes, _seconds: float) -> None:
+    def _on_ax25_fast_frame(self, frame: bytes, seconds: float) -> None:
         """One HDLC frame of a coherent MSK fast decode: handled like a live AX.25 frame."""
         if self._fast_job is not None:
-            self._on_ax25_frame(frame)
+            with self._at_recording_time(seconds):
+                self._on_ax25_frame(frame)
 
     def _show_decode_progress(self, text: str, color: str = "#27ae60") -> None:
         """Show the state of a fast decode next to the "?" mark (and keep the status)."""
@@ -1970,10 +2130,15 @@ class SstvTab(QWidget):
         self._active_group.clear()
         if self._arica2_panel is not None and self._arica2_active():
             self._arica2_panel.restore_now()  # the whole recording is in
+        note = ""
+        if not self._fast_time_known and self._btn_satnogs_toggle.isChecked():
+            note = "  ⚠ " + _("No start time in the file name: not sent to SatNOGS.")
         self._show_decode_progress(
             _("Decoded {dur} s of recording in {el} s — {n} frame(s)").format(
                 dur=round(duration_s), el=round(elapsed_s, 1), n=frames
             )
+            + note,
+            "#f39c12" if note else "#27ae60",
         )
 
     def _on_fast_failed(self, message: str) -> None:
