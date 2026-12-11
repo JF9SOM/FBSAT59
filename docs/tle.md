@@ -1107,3 +1107,14 @@ SatNOGS は打ち上げ前後の仮の TLE を何年も返し続けることが�
 - TLE の再取得（Phase 2 / 仮 ID）は `is_hidden IN (0, 2, 3)` を対象にするので、新しい TLE が来れば戻る。
 - 検索欄に名前を入れると、他の非表示衛星と同じく「(Hidden)」で見つかる。右クリックの Unhide は次の読み込みで
   再び隠れるので、表示し続けたい場合はお気に入りに入れる。
+
+## SatNOGS が未公開の正式番号（`_KNOWN_FOLLOWS`、2026-12-11）
+
+SatNOGS が仮番号のまま（`norad_follow_id` 無し）で、CelesTrak には正式番号が載っていることがある。
+`transmitter_manager._KNOWN_FOLLOWS`（仮番号 → 正式番号）に書くと、`sync_satellite_names()` はそれを
+`norad_follow_id` と同じに扱い、既存の移行パイプライン（TLE・トランスミッター・お気に入り・Autotrack の移動、
+`satnogs_source_id` の記録、仮番号側の非表示）を適用する。SatNOGS が値を公開したらそちらが優先。
+未適用の間は `is_satellite_names_stale()` が True を返すので、次の起動で同期される。
+新しい TLE は CelesTrak（Phase 1、GROUP=active）からだけ来る。
+
+- 98290 → 69795（PROVES - Electra）

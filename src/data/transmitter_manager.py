@@ -88,6 +88,12 @@ def _is_placeholder_name(name: str) -> bool:
 # unrecognised value fell through to 'unknown', which silently flipped ~1700
 # in-orbit satellites (METEOR/NOAA/Metop included) to grey "status unknown" on
 # the first sync after the SatNOGS change (see database.py's one-time repair).
+# Provisional number -> official number SatNOGS has not published yet. Used as if it
+# were the record's norad_follow_id; a follow id SatNOGS does publish wins. Remove an
+# entry once SatNOGS carries the number itself.
+_KNOWN_FOLLOWS: dict[int, int] = {
+    98290: 69795,  # PROVES - Electra (CelesTrak "PROVES-ELECTRA", 2026-12-11)
+}
 # OSCAR designators AMSAT already uses but SATNOGS has not yet listed among a
 # satellite's alias names. Merged into alt_names on sync so the AMSAT Status
 # matching (name / alt_names / designator) finds them. Remove an entry once
@@ -1238,7 +1244,7 @@ class TransmitterManager:
 
                     # norad_follow_id differs from its own NORAD →
                     # this is a provisional-NORAD remnant satellite.
-                    follow_raw = sat.get("norad_follow_id")
+                    follow_raw = sat.get("norad_follow_id") or _KNOWN_FOLLOWS.get(norad)
                     norad_follow = int(follow_raw) if follow_raw else None
                     is_remnant = bool(norad_follow and norad_follow != norad)
                     listed[norad] = norad_follow
@@ -1426,6 +1432,18 @@ class TransmitterManager:
             last = last.replace(tzinfo=UTC)
         return datetime.now(UTC) - last > timedelta(hours=max_age_hours)
 
+    def _has_unapplied_known_follow(self) -> bool:
+        """True while a satellite is still listed under a number _KNOWN_FOLLOWS replaces."""
+        return any(
+            self._conn.execute(
+                "SELECT 1 FROM satellites s WHERE s.norad_cat_id = ? AND NOT EXISTS ("
+                " SELECT 1 FROM satellites o WHERE o.satnogs_source_id = s.norad_cat_id)",
+                (provisional,),
+            ).fetchone()
+            is not None
+            for provisional in _KNOWN_FOLLOWS
+        )
+
     def is_satellite_names_stale(self, max_age_hours: float = 24.0) -> bool:
         """Return True if the last full sync_satellite_names() run is older
         than max_age_hours (default 24h, matching
@@ -1446,6 +1464,8 @@ class TransmitterManager:
         that purpose, and re-checking staleness inside a fixed-interval job
         would be redundant.
         """
+        if self._has_unapplied_known_follow():
+            return True
         row = self._conn.execute(
             "SELECT finished_at FROM sync_log"
             " WHERE sync_type = 'satnogs_names' ORDER BY id DESC LIMIT 1"

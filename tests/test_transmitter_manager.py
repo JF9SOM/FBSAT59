@@ -985,3 +985,60 @@ def test_lasarsat_aprs_digipeater_community_entry(db: sqlite3.Connection) -> Non
     assert xpdr["baud"] == 9600
     assert is_aprs_transmitter(xpdr)
     assert 62391 in get_norads_for_tab(db, "aprs")
+
+
+class TestKnownFollow:
+    """A number SatNOGS has not published yet (PROVES - Electra, 98290 -> 69795)."""
+
+    _ELECTRA = {
+        "norad_cat_id": 98290,
+        "name": "PROVES - Electra",
+        "names": "",
+        "status": "in orbit",
+        "norad_follow_id": None,
+    }
+
+    def _setup(self, db: sqlite3.Connection) -> None:
+        db.execute(
+            "INSERT INTO satellites (norad_cat_id, name, status)"
+            " VALUES (98290, 'PROVES - Electra', 'alive')"
+        )
+        db.execute(
+            "INSERT INTO transmitters (uuid, norad_cat_id, description, source)"
+            " VALUES ('u1', 98290, 'LoRa', 'satnogs')"
+        )
+        db.commit()
+
+    def test_satellite_moves_to_the_official_number(self, db: sqlite3.Connection) -> None:
+        self._setup(db)
+
+        _run_sync(db, [self._ELECTRA])
+
+        new = db.execute(
+            "SELECT name, is_hidden, satnogs_source_id FROM satellites WHERE norad_cat_id = 69795"
+        ).fetchone()
+        assert tuple(new) == ("PROVES - Electra", 0, 98290)
+        old = db.execute("SELECT is_hidden FROM satellites WHERE norad_cat_id = 98290").fetchone()
+        assert old["is_hidden"] == 2
+        xpdr = db.execute("SELECT norad_cat_id FROM transmitters WHERE uuid = 'u1'").fetchone()
+        assert xpdr["norad_cat_id"] == 69795
+        # a second sync changes nothing
+        _run_sync(db, [self._ELECTRA])
+        again = db.execute(
+            "SELECT name, is_hidden, satnogs_source_id FROM satellites WHERE norad_cat_id = 69795"
+        ).fetchone()
+        assert tuple(again) == tuple(new)
+
+    def test_names_sync_runs_until_the_link_is_made(self, db: sqlite3.Connection) -> None:
+        self._setup(db)
+        db.execute(
+            "INSERT INTO sync_log (sync_type, started_at, finished_at, status)"
+            " VALUES ('satnogs_names', ?, ?, 'success')",
+            (datetime.now(UTC).isoformat(), datetime.now(UTC).isoformat()),
+        )
+        db.commit()
+        assert TransmitterManager(db).is_satellite_names_stale()
+
+        _run_sync(db, [self._ELECTRA])
+
+        assert not TransmitterManager(db).is_satellite_names_stale()
