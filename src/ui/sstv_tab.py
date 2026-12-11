@@ -544,6 +544,7 @@ class SstvTab(QWidget):
         image_layout.addWidget(self._image_label)
         self._view_tabs.addTab(self._image_page, _("Image"))
         self._view_tabs.setCurrentWidget(self._image_page)  # SSTV is the default mode
+        self._view_tabs.setTabVisible(0, False)  # no raw packets in analog SSTV
         splitter.addWidget(self._view_tabs)
 
         # Right: received image history
@@ -1937,6 +1938,9 @@ class SstvTab(QWidget):
         self._decode_progress_label.clear()  # belongs to the previous mode
         self._update_decode_speed_visibility(mode_text)
         self._btn_satnogs_toggle.setVisible(mode_text != _MODE_SSTV)
+        self._view_tabs.setTabVisible(
+            self._view_tabs.indexOf(self._raw_page), mode_text != _MODE_SSTV
+        )
         # The baud only matters for SSDV (AX.25); grey it out for every other mode.
         self._baud_combo.setEnabled(mode_text == _MODE_SSDV)
         if mode_text == _MODE_SSDV:

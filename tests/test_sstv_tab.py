@@ -241,7 +241,7 @@ def test_satellite_combo_lists_the_satellites_of_each_mode(
 # ------------------------------------------------------------------ baud
 
 
-def test_satnogs_switch_is_hidden_in_analog_sstv_mode(tab: SstvTab) -> None:
+def test_frame_widgets_are_hidden_in_analog_sstv_mode(tab: SstvTab) -> None:
     for mode, shown in (
         ("SSTV", False),
         ("SSDV (AX.25)", True),
@@ -250,6 +250,7 @@ def test_satnogs_switch_is_hidden_in_analog_sstv_mode(tab: SstvTab) -> None:
     ):
         tab._mode_combo.setCurrentText(mode)
         assert tab._btn_satnogs_toggle.isVisibleTo(tab) is shown
+        assert tab._view_tabs.isTabVisible(tab._view_tabs.indexOf(tab._raw_page)) is shown
 
 
 def test_baud_combo_is_enabled_only_in_ssdv_ax25_mode(tab: SstvTab) -> None:
