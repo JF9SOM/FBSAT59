@@ -1637,7 +1637,7 @@ def test_fast_decoded_frames_carry_the_recording_time(
     job = _FakeFskFileJob.created[0]
     job.packet_found.emit(packet, True, 12.5)
     job.decoded.emit(60.0, 1.0, 1)
-    assert uploader.sent == [(packet, 68446, start + timedelta(seconds=12.5))]
+    assert uploader.sent == [(packet[5:], 68446, start + timedelta(seconds=12.5))]
 
     # No start time in the file name: nothing is sent, and the tab says so.
     assert tab._start_fast_decode(tmp_path / "rec.iq.wav") is True

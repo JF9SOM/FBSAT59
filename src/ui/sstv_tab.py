@@ -111,6 +111,9 @@ _FAST_DECODE_MODES = (_MODE_GR_SSDV, _MODE_GEOSCAN_SSDV, _MODE_FSK_SSDV, _MODE_E
 # SSDV (AX.25): only the G3RUH baud rates have a file decoder (the coherent MSK detector)
 _FAST_AX25_BAUDS = ("4800", "9600")
 _FSK_SSDV_NORAD = 68446  # HADES-SA
+# SatNOGS holds a HADES-SA SSDV frame from its type/address byte (A3) on, 251 bytes: without
+# the 55 66 prefix, the sync word BF 35 and the size byte of the rebuilt 256-byte packet
+_FSK_SSDV_AIR_START = 5
 _GR_SSDV_NORAD = 61781  # ASRTU-1 (AO-123)
 # Listed in SSDV (AX.25) mode although SatNOGS does not describe its downlink as SSDV: its
 # 4800 baud G3RUH frames are received and stored here like any other AX.25 SSDV source.
@@ -1376,7 +1379,7 @@ class SstvTab(QWidget):
         valid = packet if verified else validate_packet(packet)
         if valid is not None:  # a bit-errored packet is never uploaded
             with self._at_recording_time(seconds):
-                self._upload_frame(valid, _FSK_SSDV_NORAD)
+                self._upload_frame(valid[_FSK_SSDV_AIR_START:], _FSK_SSDV_NORAD)
         if valid is not None and self._store_and_feed(
             KIND_STANDARD, valid, _FSK_SSDV_NORAD, self._ensure_ssdv_decoder()
         ):
