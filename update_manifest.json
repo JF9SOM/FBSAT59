@@ -1,5 +1,5 @@
 {
-  "latest_version": "0.3.95",
+  "latest_version": "0.3.96",
   "minimum_supported_version": "0.3.94",
   "critical": false,
   "message_ja": "重要な更新です。SatNOGS が一部の衛星の NORAD 番号を変更したため（ERMINAZ-2U/2V/2X、HADES-L、SPRITE など）、旧バージョンではそれらの衛星の TLE が更新されず、テレメトリーの SatNOGS へのアップロードも失敗します。v0.3.94 で修正しました。必ず更新してください。",
