@@ -1725,7 +1725,8 @@ UmKA-1 の画像を専用 FM 復調で再生したところ、先頭の約 40 �
 
 #### SSTV/SSDV タブの SatNOGS アップロード（2026-12-11）
 
-下端の「📚 Stored Images…」の左に `SatNOGS Upload: ON/OFF`（`_btn_satnogs_toggle`）。設定は Telemetry タブと**共通**
+下端の「📚 Stored Images…」の左に `SatNOGS Upload: ON/OFF`（`_btn_satnogs_toggle`）。アナログ SSTV モードには送るフレームがないので隠し、SSDV の各モードでだけ表示する。
+設定は Telemetry タブと**共通**
 （`satnogs_upload_settings`。API キーは Telemetry タブの API ボタンで入力）で、両タブは `showEvent` で表示を同期する。
 - 受信したフレームを全部送る（SSDV でないフレームも）: AX.25 はフレーム全体、gr-satellites は KISS の生フレーム、
   2FSK は CRC／RS で正しい SSDV パケットの `A3` 以降の 251 バイト（SatNOGS の他局と同じ形。当初は 256 バイトのまま

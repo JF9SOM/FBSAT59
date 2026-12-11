@@ -241,6 +241,17 @@ def test_satellite_combo_lists_the_satellites_of_each_mode(
 # ------------------------------------------------------------------ baud
 
 
+def test_satnogs_switch_is_hidden_in_analog_sstv_mode(tab: SstvTab) -> None:
+    for mode, shown in (
+        ("SSTV", False),
+        ("SSDV (AX.25)", True),
+        ("SSDV (2FSK 800/200bps)", True),
+        ("SSTV", False),
+    ):
+        tab._mode_combo.setCurrentText(mode)
+        assert tab._btn_satnogs_toggle.isVisibleTo(tab) is shown
+
+
 def test_baud_combo_is_enabled_only_in_ssdv_ax25_mode(tab: SstvTab) -> None:
     assert [tab._baud_combo.itemText(i) for i in range(tab._baud_combo.count())] == [
         "1200",

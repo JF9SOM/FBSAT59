@@ -598,6 +598,8 @@ class SstvTab(QWidget):
         self._btn_satnogs_toggle.toggled.connect(self._on_satnogs_toggled)
         self._upload_result.connect(self._on_upload_result)
         bottom.addWidget(self._btn_satnogs_toggle)
+        # Analog SSTV has no frames to upload, so the switch is SSDV only
+        self._btn_satnogs_toggle.setVisible(self._mode_combo.currentText() != _MODE_SSTV)
 
         self._stored_btn = QPushButton(_("📚 Stored Images…"))
         self._stored_btn.setFixedHeight(30)
@@ -1934,6 +1936,7 @@ class SstvTab(QWidget):
         self._stop_ssdv()
         self._decode_progress_label.clear()  # belongs to the previous mode
         self._update_decode_speed_visibility(mode_text)
+        self._btn_satnogs_toggle.setVisible(mode_text != _MODE_SSTV)
         # The baud only matters for SSDV (AX.25); grey it out for every other mode.
         self._baud_combo.setEnabled(mode_text == _MODE_SSDV)
         if mode_text == _MODE_SSDV:
