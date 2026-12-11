@@ -9553,3 +9553,6 @@ msgstr ""
 "タブのスイッチと共通です。SatNOGS DB の API キー（テレメトリータブの API\n"
 "ボタン）と、コールサイン・自局位置（File → Set QTH）が必要です。\n"
 "貼り付けた HEX、CSV 取込、保存済み画像は送信しません。"
+
+msgid "Norby-2 telemetry"
+msgstr "Norby-2 テレメトリー"

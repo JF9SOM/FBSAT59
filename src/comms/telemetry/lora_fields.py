@@ -16,6 +16,11 @@ carry a unit; the other values are shown as raw numbers.
 
 Mule 4T (67286) is the same bus: a 2026-12-09 recording gave two packets with the same header,
 marker and "BRK MW VER" text, on the same radio settings. Its frames use the NORBI layout.
+Norby-2 (57179) is the same bus too: a 2026-12-11 recording gave two such frames.
+
+HUCSat (69794, Harvard Undergraduate CubeSat) sends 252-byte packets every 16 s in LoRa
+125 kHz / SF8 / 4/5 (three decoded from a 2026-12-11 recording). No layout is published, so
+they are shown as bytes (and in the ASCII View) only.
 
 Kosar 1.5: the operator has not published the layout. It was worked out from 71 logged
 packets of the 2026-12-08/09 receptions (2026-12-09). After "TINYGS" and 0xF2 a packet is
@@ -43,10 +48,12 @@ POLYTECH_UNIVERSE_3 = 57191
 CSTP_1_2 = 57186
 KOSAR_1_5 = 67264
 NORBI = 46494
+NORBY_2 = 57179
+HUCSAT = 69794
 # Mule 4T (NORAD 67286, renumbered from 98425: the bundled data is keyed by the original
 # number, see data.norad_alias). The same NORBY bus: same radio settings and frame layout.
 MULE_4T = 98425
-_NORBY_BUS = frozenset({NORBI, MULE_4T})
+_NORBY_BUS = frozenset({NORBI, NORBY_2, MULE_4T})
 KOSAR_MAGIC = b"TINYGS\xf2"
 # Satellites whose status beacon has the layout below (both verified on real receptions).
 STATUS_BEACON_NORADS = frozenset({POLYTECH_UNIVERSE_3, CSTP_1_2})
@@ -60,6 +67,8 @@ LORA_SATELLITES: dict[int, LoraParams] = {
     KOSAR_1_5: LoraParams(125000, 8),
     NORBI: LoraParams(250000, 10, ldro=True),
     MULE_4T: LoraParams(250000, 10, ldro=True),
+    NORBY_2: LoraParams(250000, 10, ldro=True),
+    HUCSAT: LoraParams(125000, 8),
 }
 # Satellites the tab can show decoded fields for.
 DECODED_NORADS = STATUS_BEACON_NORADS | _NORBY_BUS | {KOSAR_1_5}
@@ -162,6 +171,8 @@ def _norby_label(norad: int) -> str:
     """The sub-tab title: the satellite's own name, as the layout is shared by the NORBY bus."""
     if norad_alias.original_norad(norad) == MULE_4T:
         return _("Mule 4T telemetry")
+    if norad_alias.original_norad(norad) == NORBY_2:
+        return _("Norby-2 telemetry")
     return _("NORBI telemetry")
 
 

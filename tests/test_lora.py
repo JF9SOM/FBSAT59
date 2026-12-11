@@ -297,3 +297,26 @@ def test_mule_4t_fields_carry_its_own_title() -> None:
     assert next(iter(lora_fields.type_tabs(67286).values()))["label"] == "Mule 4T telemetry"
     norbi = lora_fields.telemetry_frame(_NORBI_FRAME, 46494, "NORBI")
     assert norbi is not None and norbi.telemetry_label == "NORBI telemetry"
+
+
+_NORBY_2_FRAME = bytes.fromhex(
+    "8effffffff0a0601cb0b7900000000f10f00001910e7b6020042524b204d57205645523a30375f3031000000"
+    "0000000e00005df4010000061000000b0b000070050002000000000000000000000000000000000000000000"
+    "1a00fafffdff0d000000000000000c14040f0f0f0f000f000000000000000000000000000000000000000000"
+    "000000000000000000cf21"
+)
+
+
+def test_norby_2_uses_the_norbi_radio_settings_and_layout() -> None:
+    assert lora_fields.LORA_SATELLITES[57179] == lora_phy.LoraParams(250000, 10, ldro=True)
+    frame = lora_fields.telemetry_frame(_NORBY_2_FRAME, 57179, "Norby-2")
+    assert frame is not None and frame.telemetry_label == "Norby-2 telemetry"
+    values = {f.name: (f.unit if f.is_string else f.scaled_value) for f in frame.fields}
+    assert values["brk_title"] == "BRK MW VER:07_01"
+
+
+def test_hucsat_is_listed_and_shown_as_bytes() -> None:
+    assert lora_fields.is_lora_transmitter({"norad_cat_id": 69794, "mode": "LoRa"})
+    assert lora_fields.LORA_SATELLITES[69794] == lora_phy.LoraParams(125000, 8)
+    assert 69794 not in lora_fields.DECODED_NORADS
+    assert lora_fields.telemetry_frame(bytes(252), 69794, "HUCSat") is None
