@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sqlite3
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -789,3 +790,38 @@ def test_tab_uploads_received_packets_to_satnogs(
     tab._on_demod_packet(2, data, 0.4, 0.4)  # the same packet again
     tab.add_external_packet(3, data, 0.8)  # the Telemetry tab uploads its own frames
     assert sent == [(bytes([0xB3, 2]) + unmask(data), 68446)]
+
+
+def test_csv_import_groups_merges_and_adds_messages(
+    tab: DigitalVoiceTab, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from PySide6.QtWidgets import QMessageBox
+
+    from comms.voice.csv_import import extract_voice_from_csv
+
+    def line(when: str, data: bytes, number: int, observer: str, header: int = 0xB3) -> str:
+        return f"{when}|{(bytes([header, number]) + unmask(data)).hex().upper()}||{observer}"
+
+    first, other = bytes(range(35)), bytes(range(100, 135))
+    damaged = bytes([first[0] ^ 0xFF]) + first[1:]
+    lines = [line("2026-12-11 10:00:01", damaged, 0, "A")]
+    lines += [line("2026-12-11 10:00:02", first, 0, obs) for obs in ("B", "C")]
+    lines += [line("2026-12-11 10:00:02", first, n, "B") for n in (1, 2)]
+    # The same numbers with other data right after: another message
+    lines += [line("2026-12-11 10:00:20", other, n, "B") for n in (0, 1, 2)]
+    lines += [line("2026-12-11 11:00:00", other, 7, "B")]  # a lone fragment
+    lines += ["2026-12-11 11:00:00|A31122||B"]  # not a voice packet
+    path = tmp_path / "frames.csv"
+    path.write_text("\n".join(lines))
+
+    found = extract_voice_from_csv(path)
+    assert (found.frames, found.voice_frames, found.dropped) == (10, 9, 1)
+    assert [m.packets[0] for m in found.messages] == [first, other]
+    assert sorted(found.messages[0].packets) == [0, 1, 2]
+
+    monkeypatch.setattr(QMessageBox, "information", lambda *a: None)
+    tab.import_csv(path)
+    tab.import_csv(path)  # the same file again adds nothing
+    assert tab._list.count() == 2
+    assert tab._list.item(0).text().startswith("2026-12-11 10:00:20 UTC")  # newest on top
+    assert tab._list.item(1).message.packets[0] == first

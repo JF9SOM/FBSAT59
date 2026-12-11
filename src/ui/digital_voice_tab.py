@@ -41,6 +41,7 @@ from comms.telemetry.satnogs_uploader import (
     upload_blocker,
 )
 from comms.voice import codec2, recognize, translate
+from comms.voice.csv_import import UNNE1B_HEADER, extract_voice_from_csv
 from comms.voice.hades_voice import (
     PACKET_SECONDS,
     FskVoiceFileDecoder,
@@ -168,6 +169,7 @@ class DigitalVoiceTab(QWidget):
         self._fast_start: datetime | None = None  # recording start of the fast decode
         self._sent_frames: dict[bytes, list[datetime]] = {}
         self._warned_upload: set[str] = set()  # upload problems already shown
+        self._imported: set[tuple[datetime, int]] = set()  # CSV messages already listed
 
         self._setup_ui()
         self._wire_radio_signals()
@@ -363,6 +365,15 @@ class DigitalVoiceTab(QWidget):
         self._combo_decode_speed.currentIndexChanged.connect(self._on_decode_speed_changed)
         buttons.addWidget(QLabel(_("Speed:")))
         buttons.addWidget(self._combo_decode_speed)
+        self._import_csv_btn = QPushButton(_("📥 Import CSV…"))
+        self._import_csv_btn.setToolTip(
+            _(
+                "Add the voice messages in a CSV of frames downloaded from SatNOGS DB "
+                "(the satellite page's frame download)."
+            )
+        )
+        self._import_csv_btn.clicked.connect(self._on_import_csv)
+        buttons.addWidget(self._import_csv_btn)
         self._file_recognize_btn = QPushButton(_("📂 Recognize File…"))
         self._file_recognize_btn.setToolTip(
             _(
@@ -948,6 +959,69 @@ class DigitalVoiceTab(QWidget):
         if self._fast_job is not None:
             self._fast_job.cancel()
             self._finish_fast_decode()
+
+    def _on_import_csv(self) -> None:
+        """Ask for a SatNOGS frames CSV and add its voice messages."""
+        start = Path.home() / "Downloads"
+        path, _filter = QFileDialog.getOpenFileName(
+            self,
+            _("Import SatNOGS CSV"),
+            str(start if start.is_dir() else Path.home()),
+            _("CSV files (*.csv);;All files (*)"),
+        )
+        if path:
+            self.import_csv(Path(path))
+
+    def import_csv(self, path: Path) -> None:
+        """Add the voice messages of *path* to the list (never uploaded or auto-saved)."""
+        title = _("Import SatNOGS CSV")
+        try:
+            found = extract_voice_from_csv(path)
+        except OSError as exc:
+            QMessageBox.warning(self, title, str(exc))
+            return
+        if not found.voice_frames:
+            QMessageBox.information(
+                self,
+                title,
+                _("No voice packets were found in this file ({n} frames).").format(n=found.frames),
+            )
+            return
+        added = 0
+        for entry in found.messages:
+            key = (entry.when, hash((entry.header, tuple(entry.packets.items()))))
+            if key in self._imported:
+                continue
+            self._imported.add(key)
+            message = VoiceMessage(0.0)
+            message.trusted = True  # CSV times are too coarse to repair packet numbers
+            message.complete = True
+            message.arrivals = [(n, data, 0.0) for n, data in entry.packets.items()]
+            message.renumber()
+            item = _MessageItem(message, f"{entry.when.astimezone(UTC):%Y-%m-%d %H:%M:%S} UTC")
+            self._items[id(message)] = item
+            self._list.insertItem(0, item)  # oldest first in, so the newest ends on top
+            for number, data in entry.packets.items():
+                raw = bytes([37, entry.header, number]) + unmask(data)
+                self._raw_edit.appendPlainText(
+                    f"{entry.when.astimezone(UTC):%H:%M:%S}  #{number:02d}  {raw.hex(' ').upper()}"
+                    + ("  UNNE-1B" if entry.header == UNNE1B_HEADER else "")
+                )
+            added += 1
+        if added and self._list.currentItem() is None:
+            self._list.setCurrentRow(0)
+        total = sum(i.message.packet_count for i in self._items.values())
+        self._raw_count_label.setText(_("Packets: ") + str(total))
+        self._update_buttons()
+        text = _("{frames} voice frames read: {added} message(s) added.").format(
+            frames=found.voice_frames, added=added
+        )
+        if found.dropped:
+            text += " " + _("{n} fragment(s) of fewer than 3 packets were left out.").format(
+                n=found.dropped
+            )
+        self._status.setText(text)
+        QMessageBox.information(self, title, text)
 
     def _on_add_audio_file(self) -> None:
         """Choose an audio file and add it to the message list (as a recognisable message)."""
