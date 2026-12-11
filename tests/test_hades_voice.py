@@ -805,23 +805,25 @@ def test_csv_import_groups_merges_and_adds_messages(
     first, other = bytes(range(35)), bytes(range(100, 135))
     damaged = bytes([first[0] ^ 0xFF]) + first[1:]
     lines = [line("2026-12-11 10:00:01", damaged, 0, "A")]
-    lines += [line("2026-12-11 10:00:02", first, 0, obs) for obs in ("B", "C")]
-    lines += [line("2026-12-11 10:00:02", first, n, "B") for n in (1, 2)]
-    # The same numbers with other data right after: another message
-    lines += [line("2026-12-11 10:00:20", other, n, "B") for n in (0, 1, 2)]
+    # Two receptions a day apart, each with packets missing, make one complete message
+    lines += [line("2026-12-11 10:00:02", first, n, "B") for n in (0, 1, 2, 3)]
+    lines += [line("2026-12-12 10:00:00", first, n, "C") for n in (0, 2, 3, 4, 5)]
+    # Another message, with packet 3 never received: left out
+    lines += [line("2026-12-11 10:00:20", other, n, "B") for n in (0, 1, 2, 4)]
     lines += [line("2026-12-11 11:00:00", other, 7, "B")]  # a lone fragment
     lines += ["2026-12-11 11:00:00|A31122||B"]  # not a voice packet
     path = tmp_path / "frames.csv"
     path.write_text("\n".join(lines))
 
     found = extract_voice_from_csv(path)
-    assert (found.frames, found.voice_frames, found.dropped) == (10, 9, 1)
-    assert [m.packets[0] for m in found.messages] == [first, other]
-    assert sorted(found.messages[0].packets) == [0, 1, 2]
+    assert (found.frames, found.voice_frames, found.incomplete) == (16, 15, 1)
+    assert len(found.messages) == 1
+    assert found.messages[0].packets == {n: first for n in range(6)}
 
     monkeypatch.setattr(QMessageBox, "information", lambda *a: None)
     tab.import_csv(path)
     tab.import_csv(path)  # the same file again adds nothing
-    assert tab._list.count() == 2
-    assert tab._list.item(0).text().startswith("2026-12-11 10:00:20 UTC")  # newest on top
-    assert tab._list.item(1).message.packets[0] == first
+    assert tab._list.count() == 1
+    assert tab._list.item(0).text().startswith("2026-12-11 10:00:01 UTC")
+    assert tab._list.item(0).message.packets[0] == first
+    assert tab._list.item(0).message.missing == []

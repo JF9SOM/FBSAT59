@@ -9565,14 +9565,14 @@ msgstr "受信したパケットをすべて SatNOGS DB へアップロードし
 msgid "⚠ No start time in the file name: not sent to SatNOGS."
 msgstr "⚠ ファイル名に開始時刻がないため、SatNOGS へは送信しません。"
 
-msgid "Add the voice messages in a CSV of frames downloaded from SatNOGS DB (the satellite page's frame download)."
-msgstr "SatNOGS DB からダウンロードしたフレームの CSV（衛星ページのフレームのダウンロード）にある音声メッセージを追加します。"
-
 msgid "No voice packets were found in this file ({n} frames)."
 msgstr "このファイルに音声パケットは見つかりませんでした（{n} フレーム）。"
 
-msgid "{frames} voice frames read: {added} message(s) added."
-msgstr "音声フレーム {frames} 件を読み込み、{added} 件のメッセージを追加しました。"
+msgid "Add the voice messages in a CSV of frames downloaded from SatNOGS DB (the satellite page's frame download). The receptions of all stations are combined, and only messages with no packet missing are added."
+msgstr "SatNOGS DB からダウンロードしたフレームの CSV（衛星ページのフレームのダウンロード）にある音声メッセージを追加します。全局の受信を合わせ、パケットが欠けていないメッセージだけを追加します。"
 
-msgid "{n} fragment(s) of fewer than 3 packets were left out."
-msgstr "3パケット未満の断片 {n} 件は除外しました。"
+msgid "{frames} voice frames read: {added} complete message(s) added."
+msgstr "音声フレーム {frames} 件を読み込み、完成したメッセージ {added} 件を追加しました。"
+
+msgid "{n} message(s) with missing packets were left out."
+msgstr "パケットが欠けているメッセージ {n} 件は除外しました。"

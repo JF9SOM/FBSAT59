@@ -369,7 +369,8 @@ class DigitalVoiceTab(QWidget):
         self._import_csv_btn.setToolTip(
             _(
                 "Add the voice messages in a CSV of frames downloaded from SatNOGS DB "
-                "(the satellite page's frame download)."
+                "(the satellite page's frame download). The receptions of all stations are "
+                "combined, and only messages with no packet missing are added."
             )
         )
         self._import_csv_btn.clicked.connect(self._on_import_csv)
@@ -1013,12 +1014,12 @@ class DigitalVoiceTab(QWidget):
         total = sum(i.message.packet_count for i in self._items.values())
         self._raw_count_label.setText(_("Packets: ") + str(total))
         self._update_buttons()
-        text = _("{frames} voice frames read: {added} message(s) added.").format(
+        text = _("{frames} voice frames read: {added} complete message(s) added.").format(
             frames=found.voice_frames, added=added
         )
-        if found.dropped:
-            text += " " + _("{n} fragment(s) of fewer than 3 packets were left out.").format(
-                n=found.dropped
+        if found.incomplete:
+            text += " " + _("{n} message(s) with missing packets were left out.").format(
+                n=found.incomplete
             )
         self._status.setText(text)
         QMessageBox.information(self, title, text)
