@@ -676,6 +676,7 @@ class SstvTab(QWidget):
         self._import_csv_btn.setEnabled(self._store is not None)
         self._import_csv_btn.clicked.connect(self._on_import_csv)
         bottom.addWidget(self._import_csv_btn)
+        self._import_csv_btn.setVisible(self._mode_combo.currentText() != _MODE_SSTV)
 
         self._clear_btn = QPushButton(_("🗑 Clear"))
         self._clear_btn.setFixedHeight(30)
@@ -1938,6 +1939,7 @@ class SstvTab(QWidget):
         self._decode_progress_label.clear()  # belongs to the previous mode
         self._update_decode_speed_visibility(mode_text)
         self._btn_satnogs_toggle.setVisible(mode_text != _MODE_SSTV)
+        self._import_csv_btn.setVisible(mode_text != _MODE_SSTV)
         self._view_tabs.setTabVisible(
             self._view_tabs.indexOf(self._raw_page), mode_text != _MODE_SSTV
         )
