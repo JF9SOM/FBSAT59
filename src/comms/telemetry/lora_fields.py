@@ -22,6 +22,10 @@ HUCSat (69794, Harvard Undergraduate CubeSat) sends 252-byte packets every 16 s 
 125 kHz / SF8 / 4/5 (three decoded from a 2026-12-11 recording). No layout is published, so
 they are shown as bytes (and in the ASCII View) only.
 
+PROVES - Electra (69795) has the same radio settings (TinyGS newsletter, 2026-07) and sends
+the same kind of packet (252 bytes every 16 s, the same first bytes as HUCSat). It is listed,
+but the first recording (2026-12-11) gave no packet whose payload CRC matched.
+
 Kosar 1.5: the operator has not published the layout. It was worked out from 71 logged
 packets of the 2026-12-08/09 receptions (2026-12-09). After "TINYGS" and 0xF2 a packet is
 a series of 10-byte records (a packet never splits one). A float record is
@@ -50,6 +54,7 @@ KOSAR_1_5 = 67264
 NORBI = 46494
 NORBY_2 = 57179
 HUCSAT = 69794
+PROVES_ELECTRA = 69795  # was 98290 before SatNOGS used the official number
 # Mule 4T (NORAD 67286, renumbered from 98425: the bundled data is keyed by the original
 # number, see data.norad_alias). The same NORBY bus: same radio settings and frame layout.
 MULE_4T = 98425
@@ -69,6 +74,7 @@ LORA_SATELLITES: dict[int, LoraParams] = {
     MULE_4T: LoraParams(250000, 10, ldro=True),
     NORBY_2: LoraParams(250000, 10, ldro=True),
     HUCSAT: LoraParams(125000, 8),
+    PROVES_ELECTRA: LoraParams(125000, 8),
 }
 # Satellites the tab can show decoded fields for.
 DECODED_NORADS = STATUS_BEACON_NORADS | _NORBY_BUS | {KOSAR_1_5}

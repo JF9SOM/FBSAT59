@@ -320,3 +320,8 @@ def test_hucsat_is_listed_and_shown_as_bytes() -> None:
     assert lora_fields.LORA_SATELLITES[69794] == lora_phy.LoraParams(125000, 8)
     assert 69794 not in lora_fields.DECODED_NORADS
     assert lora_fields.telemetry_frame(bytes(252), 69794, "HUCSat") is None
+
+
+def test_proves_electra_is_listed_with_the_hucsat_radio_settings() -> None:
+    assert lora_fields.is_lora_transmitter({"norad_cat_id": 69795, "mode": "LoRa"})
+    assert lora_fields.LORA_SATELLITES[69795] == lora_phy.LoraParams(125000, 8)
