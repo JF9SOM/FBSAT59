@@ -250,6 +250,7 @@ def test_frame_widgets_are_hidden_in_analog_sstv_mode(tab: SstvTab) -> None:
     ):
         tab._mode_combo.setCurrentText(mode)
         assert tab._btn_satnogs_toggle.isVisibleTo(tab) is shown
+        assert tab._import_csv_btn.isVisibleTo(tab) is shown
         assert tab._view_tabs.isTabVisible(tab._view_tabs.indexOf(tab._raw_page)) is shown
 
 
@@ -1025,6 +1026,7 @@ def test_bottom_row_has_no_status_text_or_save_png_and_csv_sits_before_clear(
 ) -> None:
     from PySide6.QtWidgets import QLabel, QPushButton
 
+    tab._mode_combo.setCurrentText("SSDV (AX.25)")  # the CSV button is hidden in SSTV mode
     tab.resize(1100, 600)
     tab.show()
     texts = _bottom_buttons(tab)
