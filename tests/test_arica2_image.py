@@ -182,3 +182,23 @@ def test_panel_collects_packets_and_shows_the_picture(
     assert blocker.args is not None
     assert blocker.args[1] == 1
     panel.shutdown()
+
+
+def test_panel_says_when_a_recording_added_no_new_packets(
+    qtbot: QtBot, conn: sqlite3.Connection
+) -> None:
+    from ui.arica2_image_panel import Arica2ImagePanel
+
+    panel = Arica2ImagePanel(conn)
+    qtbot.addWidget(panel)
+    panel.add_frame(_frame(1))
+    panel.begin_batch()
+    panel.add_frame(_frame(1))  # already stored
+    panel.end_batch()
+    assert "No new picture packets" in panel._status.text()
+    panel.begin_batch()
+    panel.add_frame(_frame(2))
+    panel.end_batch()
+    assert "1 new picture packet(s) added" in panel._status.text()
+    assert "No new picture packets" not in panel._status.text()
+    panel.shutdown()

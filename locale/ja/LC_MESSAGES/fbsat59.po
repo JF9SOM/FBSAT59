@@ -9576,3 +9576,13 @@ msgstr "音声フレーム {frames} 件を読み込み、完成したメッセ�
 
 msgid "{n} message(s) with missing packets were left out."
 msgstr "パケットが欠けているメッセージ {n} 件は除外しました。"
+
+msgid "{n} new picture packet(s) added."
+msgstr "新しい画像パケットを {n} 個追加しました。"
+
+msgid ""
+"No new picture packets in this recording — the picture shown is rebuilt "
+"from packets stored earlier."
+msgstr ""
+"この録音に新しい画像パケットはありません — 表示中の画像は以前に保存した"
+"パケットから組み立て直したものです。"

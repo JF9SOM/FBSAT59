@@ -2047,6 +2047,8 @@ class SstvTab(QWidget):
         start = parse_start_time_from_filename(path.name)
         self._fast_time_known = start is not None
         self._fast_start = start or datetime.now(UTC)
+        if self._arica2_panel is not None and self._arica2_active():
+            self._arica2_panel.begin_batch()
         if self._mode_combo.currentText() in _GR_MODES:
             from comms.telemetry.gr_satellites_backend import detect_gr_satellites
             from comms.telemetry.gr_satellites_file import GrFileDecoder
@@ -2139,6 +2141,7 @@ class SstvTab(QWidget):
                 decoder.flush()  # decode what is buffered
         self._active_group.clear()
         if self._arica2_panel is not None and self._arica2_active():
+            self._arica2_panel.end_batch()
             self._arica2_panel.restore_now()  # the whole recording is in
         note = ""
         if not self._fast_time_known and self._btn_satnogs_toggle.isChecked():

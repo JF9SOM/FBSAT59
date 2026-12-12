@@ -63,6 +63,8 @@ class Arica2ImagePanel(QWidget):
         self._changed = 0  # packets whose data differed from the stored copy
         self._log = ""
         self._note = ""
+        self._batch_note = ""  # what the last recording / file added (kept until the next one)
+        self._gained = 0  # new picture packets stored since begin_batch()
         self._asked = False  # the download question is asked once per tab
 
         self._timer = QTimer(self)
@@ -120,6 +122,8 @@ class Arica2ImagePanel(QWidget):
                     "⚠ {n} packet(s) changed — if the satellite switched pictures, press New image…"
                 ).format(n=self._changed)
             )
+        if self._batch_note:
+            parts.append(self._batch_note)
         if self._note:
             parts.append(self._note)
         self._status.setText("   ".join(parts))
@@ -167,10 +171,27 @@ class Arica2ImagePanel(QWidget):
         outcome = self._store.add(frame)
         if outcome is None or outcome == "same":
             return
+        self._gained += 1
         if outcome == "changed":
             self._changed += 1
         self.refresh()
         self._timer.start()  # restarted by every new packet: runs once they stop
+
+    def begin_batch(self) -> None:
+        """Start counting the packets a recording or file adds (see :meth:`end_batch`)."""
+        self._gained = 0
+        self._batch_note = ""
+
+    def end_batch(self) -> None:
+        """Say how many picture packets the batch added; the picture shown may be an old one."""
+        if self._gained:
+            self._batch_note = _("{n} new picture packet(s) added.").format(n=self._gained)
+        else:
+            self._batch_note = "⚠ " + _(
+                "No new picture packets in this recording — the picture shown is rebuilt "
+                "from packets stored earlier."
+            )
+        self.refresh()
 
     def import_frames(self, frames: list[bytes]) -> tuple[int, int]:
         """Store the picture packets of a whole file and rebuild at once.
