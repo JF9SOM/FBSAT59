@@ -317,11 +317,84 @@ def test_norby_2_uses_the_norbi_radio_settings_and_layout() -> None:
 
 def test_hucsat_is_listed_and_shown_as_bytes() -> None:
     assert lora_fields.is_lora_transmitter({"norad_cat_id": 69794, "mode": "LoRa"})
-    assert lora_fields.LORA_SATELLITES[69794] == lora_phy.LoraParams(125000, 8)
+    assert lora_fields.LORA_SATELLITES[69794].bandwidth == 125000
+    assert lora_fields.LORA_SATELLITES[69794].sf == 8
     assert 69794 not in lora_fields.DECODED_NORADS
     assert lora_fields.telemetry_frame(bytes(252), 69794, "HUCSat") is None
 
 
 def test_proves_electra_is_listed_with_the_hucsat_radio_settings() -> None:
     assert lora_fields.is_lora_transmitter({"norad_cat_id": 69795, "mode": "LoRa"})
-    assert lora_fields.LORA_SATELLITES[69795] == lora_phy.LoraParams(125000, 8)
+    assert lora_fields.LORA_SATELLITES[69795] == lora_fields.LORA_SATELLITES[69794]
+    assert lora_fields.LORA_SATELLITES[69795].inner_crc
+
+
+def _with_inner_crc(body: bytes) -> bytes:
+    """*body* (at least 4 bytes) followed by its CRC-16/CCITT, as HUCSat and Electra send it."""
+    crc = 0xFFFF
+    for byte in body[4:]:
+        crc ^= byte << 8
+        for _ in range(8):
+            crc = ((crc << 1) ^ 0x1021) & 0xFFFF if crc & 0x8000 else (crc << 1) & 0xFFFF
+    return body + crc.to_bytes(2, "big")
+
+
+_INNER_PAYLOAD = _with_inner_crc(bytes([0, 0, 0, 0, 0, 0x32, 0xD1, 0xD1, 0x18]) + bytes(range(60)))
+
+
+def _decode(signal: np.ndarray, params: lora_phy.LoraParams, rate: int = 250_000) -> list[bytes]:
+    rng = np.random.default_rng(5)
+    x = (rng.standard_normal(2 * rate) + 1j * rng.standard_normal(2 * rate)) * np.sqrt(0.5)
+    x[50_000 : 50_000 + len(signal)] += 0.8 * signal
+    frames = lora_phy.decode_stream([x.astype(np.complex64)], rate, params)
+    return [f.payload for found, _ in frames for f in found]
+
+
+def test_inner_crc_is_the_ccitt_of_bytes_4_to_minus_2() -> None:
+    assert lora_phy.inner_crc_ok(_INNER_PAYLOAD)
+    assert not lora_phy.inner_crc_ok(_INNER_PAYLOAD[:-1] + b"\x00")
+    assert not lora_phy.inner_crc_ok(b"\x00" * 6)
+
+
+def test_bins_to_nibbles_matches_the_block_decoder() -> None:
+    rng = np.random.default_rng(7)
+    for sf, cr, reduced in ((8, 1, False), (10, 1, True), (8, 4, True)):
+        mags = rng.random((cr + 4, 1 << sf))
+        expected = lora_phy._decode_block(mags, sf, cr, reduced)
+        nibbles = lora_phy._bins_to_nibbles(mags.argmax(axis=1)[None, :], sf, cr, reduced)[0]
+        valid = nibbles >= 0
+        assert [int(v) for v in nibbles[valid]] == [
+            e for e, ok in zip(expected, valid, strict=True) if ok
+        ]
+
+
+def test_packet_with_a_wrong_lora_crc_is_accepted_by_its_inner_crc() -> None:
+    # A transmitter whose LoRa CRC field does not follow the payload (PROVES - Electra).
+    symbols = lora_phy.payload_crc
+
+    def wrong(data: bytes) -> int:
+        return 0x8FA1
+
+    try:
+        lora_phy.payload_crc = wrong  # the transmitter side of the helper uses the same function
+        signal = _packet(_INNER_PAYLOAD)
+    finally:
+        lora_phy.payload_crc = symbols
+    assert _decode(signal, lora_phy.LoraParams(62500, 8), rate=250_000) == []
+    assert _decode(signal, lora_phy.LoraParams(62500, 8, inner_crc=True, prefix=bytes(4))) == [
+        _INNER_PAYLOAD
+    ]
+
+
+def test_list_search_repairs_weak_early_symbols() -> None:
+    # Two of the first payload symbols are drowned (the strongest bin moves, the right one stays
+    # second), which a hard decision cannot survive but the parity-clean list search can.
+    signal = _packet(_INNER_PAYLOAD).copy()
+    os_, n = 4, 256
+    start = (8 + 2 + 2) * n * os_ + n * os_ // 4 + 8 * n * os_  # first payload block
+    for index, shift in ((1, 40), (3, 90)):
+        a = start + index * n * os_
+        wrong = _chirp(n, os_, shift)
+        signal[a : a + n * os_] = signal[a : a + n * os_] * 0.8 + wrong * 1.0
+    params = lora_phy.LoraParams(62500, 8, inner_crc=True, prefix=bytes(4))
+    assert _decode(signal, params) == [_INNER_PAYLOAD]

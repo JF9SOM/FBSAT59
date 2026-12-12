@@ -23,8 +23,9 @@ HUCSat (69794, Harvard Undergraduate CubeSat) sends 252-byte packets every 16 s 
 they are shown as bytes (and in the ASCII View) only.
 
 PROVES - Electra (69795) has the same radio settings (TinyGS newsletter, 2026-07) and sends
-the same kind of packet (252 bytes every 16 s, the same first bytes as HUCSat). It is listed,
-but the first recording (2026-12-11) gave no packet whose payload CRC matched.
+the same kind of packet (252 bytes every 16 s, the same first bytes as HUCSat). Its LoRa CRC
+field does not follow the payload, so a frame is accepted by the CRC-16 at the end of the
+payload instead (see lora_phy.LoraParams.inner_crc).
 
 Kosar 1.5: the operator has not published the layout. It was worked out from 71 logged
 packets of the 2026-12-08/09 receptions (2026-12-09). After "TINYGS" and 0xF2 a packet is
@@ -63,6 +64,10 @@ KOSAR_MAGIC = b"TINYGS\xf2"
 # Satellites whose status beacon has the layout below (both verified on real receptions).
 STATUS_BEACON_NORADS = frozenset({POLYTECH_UNIVERSE_3, CSTP_1_2})
 
+# HUCSat and PROVES - Electra: 125 kHz / SF8 and a CRC-16 of their own at the end of the payload
+# (see LoraParams.inner_crc), which is what lets a weak Electra packet be repaired.
+_INNER_CRC_PARAMS = LoraParams(125000, 8, inner_crc=True, prefix=bytes(4))
+
 # Universe-4 and -5 are listed from the database only; the others have been received.
 LORA_SATELLITES: dict[int, LoraParams] = {
     POLYTECH_UNIVERSE_3: LoraParams(62500, 8),
@@ -73,8 +78,8 @@ LORA_SATELLITES: dict[int, LoraParams] = {
     NORBI: LoraParams(250000, 10, ldro=True),
     MULE_4T: LoraParams(250000, 10, ldro=True),
     NORBY_2: LoraParams(250000, 10, ldro=True),
-    HUCSAT: LoraParams(125000, 8),
-    PROVES_ELECTRA: LoraParams(125000, 8),
+    HUCSAT: _INNER_CRC_PARAMS,
+    PROVES_ELECTRA: _INNER_CRC_PARAMS,
 }
 # Satellites the tab can show decoded fields for.
 DECODED_NORADS = STATUS_BEACON_NORADS | _NORBY_BUS | {KOSAR_1_5}

@@ -10,6 +10,8 @@ parameters say so (NORBI, verified on a real 2026-12-09 recording).
 
 from __future__ import annotations
 
+import heapq
+import itertools
 from collections.abc import Iterable, Iterator
 from fractions import Fraction
 from typing import NamedTuple
@@ -44,6 +46,15 @@ class LoraParams(NamedTuple):
     # Low data rate optimisation for the payload (the header always has it). The standard
     # switches it on for symbols over 16 ms, but NORBI uses it at 4 ms (SF10, 250 kHz).
     ldro: bool = False
+    # The payload ends with a CRC-16/CCITT (init 0xFFFF, over bytes 4 .. -2, big endian) of its
+    # own, as HUCSat and PROVES - Electra send it. A frame is accepted when either that CRC or
+    # the LoRa one matches, and a packet whose first symbols are weak is repaired by the
+    # soft-decision list search (:func:`_list_decode`), which only the inner CRC can confirm
+    # (Electra's LoRa CRC field does not follow the payload).
+    inner_crc: bool = False
+    # The first bytes of such a frame, which that CRC does not cover: a reading that differs is
+    # refused (every HUCSat and Electra frame seen starts with four zero bytes).
+    prefix: bytes = b""
 
 
 class LoraFrame(NamedTuple):
@@ -196,6 +207,8 @@ class _Symbols:
 
     def __init__(self, chips: np.ndarray, start: int, n: int, reference: np.ndarray) -> None:
         self._chips, self._start, self._n, self._reference = chips, start, n, reference
+        # Set by _decode_symbols when the header was valid but the packet did not check out.
+        self.pending: _Pending | None = None
 
     def take(self, first: int, count: int) -> np.ndarray | None:
         a = self._start + first * self._n
@@ -206,8 +219,209 @@ class _Symbols:
         return np.abs(np.fft.fft(block * self._reference, axis=1))
 
 
-def _decode_symbols(symbols: _Symbols, sf: int, ldro: bool = False) -> tuple[bytes, int] | None:
-    """(payload, coding rate) if the header and the payload CRC are valid."""
+def _ccitt_table() -> list[int]:
+    table = []
+    for byte in range(256):
+        crc = byte << 8
+        for _ in range(8):
+            crc = ((crc << 1) ^ 0x1021) & 0xFFFF if crc & 0x8000 else (crc << 1) & 0xFFFF
+        table.append(crc)
+    return table
+
+
+_CCITT = _ccitt_table()
+
+
+def inner_crc_ok(payload: bytes) -> bool:
+    """Whether the payload's last two bytes are the CRC-16/CCITT of its bytes 4 .. -2."""
+    if len(payload) < 8:
+        return False
+    crc = 0xFFFF
+    for byte in payload[4:-2]:
+        crc = ((crc << 8) & 0xFFFF) ^ _CCITT[(crc >> 8) ^ byte]
+    return crc == int.from_bytes(payload[-2:], "big")
+
+
+class _Pending(NamedTuple):
+    """A hypothesis with a valid header whose packet failed its checks (for the list search)."""
+
+    invalid_rows: int  # codewords that are not valid after hard decisions
+    header: list[int]  # nibbles of the header block (the first five are the header itself)
+    cr: int
+    length: int
+    ldro: bool
+    sf: int
+    blocks: list[np.ndarray]  # FFT magnitudes of every payload block, (cr + 4, n) each
+    prefix: bytes  # what the repaired payload must start with
+
+
+_LUTS: dict[int, np.ndarray] = {}
+_BIN_BITS: dict[tuple[int, bool], np.ndarray] = {}
+
+
+def _nibble_lut(cr: int) -> np.ndarray:
+    """Codeword bits packed as a number (bit i = column i) -> nibble, or -1 if no codeword."""
+    if cr not in _LUTS:
+        lut = np.full(1 << (cr + 4), -1, dtype=np.int16)
+        for nibble in range(16):
+            lut[sum(bit << i for i, bit in enumerate(codeword(nibble, cr)))] = nibble
+        _LUTS[cr] = lut
+    return _LUTS[cr]
+
+
+def _bin_bits(sf: int, reduced: bool) -> np.ndarray:
+    """Bits (n, app) a symbol bin stands for, most significant first (as _decode_block)."""
+    key = (sf, reduced)
+    if key not in _BIN_BITS:
+        n = 1 << sf
+        app = sf - 2 if reduced else sf
+        values = (np.arange(n) - 1) % n
+        if reduced:
+            values = ((values + 2) // 4) % (n // 4)
+        gray = values ^ (values >> 1)
+        _BIN_BITS[key] = ((gray[:, None] >> np.arange(app - 1, -1, -1)) & 1).astype(np.int64)
+    return _BIN_BITS[key]
+
+
+def _bins_to_nibbles(bins: np.ndarray, sf: int, cr: int, reduced: bool) -> np.ndarray:
+    """Nibbles (C, app) of C candidate symbol sets (C, cr + 4); -1 where a row is no codeword."""
+    table = _bin_bits(sf, reduced)
+    app = table.shape[1]
+    length = cr + 4
+    bits = table[bins]  # (C, length, app)
+    i_idx, j_idx = np.meshgrid(np.arange(length), np.arange(app), indexing="ij")
+    rows = np.zeros((bins.shape[0], app, length), dtype=np.int64)
+    rows[:, (i_idx - j_idx - 1) % app, i_idx] = bits[:, i_idx, j_idx]
+    pattern = (rows << np.arange(length)).sum(axis=2)
+    return np.asarray(_nibble_lut(cr)[pattern], dtype=np.int64)
+
+
+# Number of packets-worth of alternatives tried by the list search before it gives up. Each
+# try that passes the parity test costs one CRC-16 check, so this also sets the false-accept
+# rate (about this / 65536 per hypothesis).
+_LIST_EVALS = 600
+_LIST_HYPOTHESES = 30
+_LIST_MISALIGN_COST = 400.0
+_LIST_BLOCK_KEEP = 6
+_LIST_COST_WINDOW = 60.0
+_LIST_MAX_INVALID = 200
+
+
+def _block_candidates(
+    mags: np.ndarray, sf: int, cr: int, reduced: bool
+) -> list[tuple[float, list[int]]]:
+    """Every valid reading of one block from each symbol's strongest bins, cheapest first.
+
+    The cost of a reading is how much weaker its bins are than each symbol's strongest one
+    (log scale); a reading is valid when all its codewords pass the parity test.
+    """
+    length = cr + 4
+    per_symbol = 3 if 3**length <= 2200 else 2
+    top = np.argsort(mags, axis=1)[:, -per_symbol:][:, ::-1]  # (length, per_symbol)
+    best = mags.max(axis=1)
+    combos = np.array(list(itertools.product(range(per_symbol), repeat=length)))  # (C, length)
+    bins = top[np.arange(length), combos]
+    # Squared-magnitude shortfall against the strongest bin, in units of the noise power (the
+    # mean over the symbol's bins, which a single peak barely changes).
+    noise = (mags**2).mean(axis=1) + 1e-30
+    shortfall = (best**2 - mags[np.arange(length), bins] ** 2) / noise
+    cost = shortfall.sum(axis=1)
+    nibbles = _bins_to_nibbles(bins, sf, cr, reduced)
+    keep = np.nonzero((nibbles >= 0).all(axis=1))[0]
+    ordered = sorted(keep.tolist(), key=lambda k: float(cost[k]))
+    if not ordered:
+        return []
+    floor = float(cost[ordered[0]])
+    return [
+        (float(cost[k]), [int(v) for v in nibbles[k]])
+        for k in ordered[:_LIST_BLOCK_KEEP]
+        if float(cost[k]) <= floor + _LIST_COST_WINDOW
+    ]
+
+
+def _assemble(header: list[int], picks: list[list[int]], length: int) -> bytes:
+    data = list(header[5:])
+    for nibbles in picks:
+        data += nibbles
+    raw = bytes(data[2 * i] | data[2 * i + 1] << 4 for i in range(length + 2))
+    return bytes(b ^ w for b, w in zip(raw[:length], whitening(length), strict=True))
+
+
+def _merged_candidates(hypotheses: list[_Pending]) -> list[list[tuple[float, list[int]]]]:
+    """Per block, the valid readings from every hypothesis, cheapest first.
+
+    The timing and carrier of a packet drift during the packet (a satellite's oscillator and its
+    Doppler), so one hypothesis reads some blocks cleanly and the rest as noise, another the
+    opposite. A reading from a hypothesis whose symbols are weaker for that block than the best
+    hypothesis's is made dearer, so the readings of the aligned hypothesis come first.
+    """
+    first = hypotheses[0]
+    merged: list[list[tuple[float, list[int]]]] = []
+    for b in range(len(first.blocks)):
+        quality = [
+            float(np.mean(h.blocks[b].max(axis=1) / (h.blocks[b].mean(axis=1) + 1e-30)))
+            for h in hypotheses
+        ]
+        top = max(quality)
+        found: dict[tuple[int, ...], float] = {}
+        for h, q in zip(hypotheses, quality, strict=True):
+            penalty = _LIST_MISALIGN_COST * (1 - q / top)
+            for cost, nibbles in _block_candidates(h.blocks[b], h.sf, h.cr, h.ldro):
+                key = tuple(nibbles)
+                found[key] = min(found.get(key, 1e9), cost + penalty)
+        ordered = sorted(found.items(), key=lambda item: item[1])
+        if not ordered:
+            return []
+        floor = ordered[0][1]
+        merged.append(
+            [
+                (cost, list(key))
+                for key, cost in ordered[:_LIST_BLOCK_KEEP]
+                if cost <= floor + _LIST_COST_WINDOW
+            ]
+        )
+    return merged
+
+
+def _list_decode(hypotheses: list[_Pending]) -> bytes | None:
+    """Soft-decision list search: the likeliest parity-clean reading whose inner CRC matches."""
+    candidates = _merged_candidates(hypotheses)
+    if not candidates:
+        return None
+    pending = hypotheses[0]
+    ranks = [0] * len(candidates)
+    start = sum(c[0][0] for c in candidates)
+    heap: list[tuple[float, int, tuple[int, ...]]] = [(start, 0, tuple(ranks))]
+    seen = {tuple(ranks)}
+    for _ in range(_LIST_EVALS):
+        if not heap:
+            break
+        total, last, state = heapq.heappop(heap)
+        payload = _assemble(
+            pending.header, [candidates[b][r][1] for b, r in enumerate(state)], pending.length
+        )
+        if inner_crc_ok(payload) and payload.startswith(pending.prefix):
+            return payload
+        for b in range(last, len(state)):
+            if state[b] + 1 >= len(candidates[b]):
+                continue
+            nxt = state[:b] + (state[b] + 1,) + state[b + 1 :]
+            if nxt in seen:
+                continue
+            seen.add(nxt)
+            delta = candidates[b][state[b] + 1][0] - candidates[b][state[b]][0]
+            heapq.heappush(heap, (total + delta, b, nxt))
+    return None
+
+
+def _decode_symbols(
+    symbols: _Symbols, sf: int, ldro: bool = False, inner: bool = False, prefix: bytes = b""
+) -> tuple[bytes, int] | None:
+    """(payload, coding rate) if the header and a payload CRC are valid.
+
+    The CRC is the LoRa one, or the inner one when *inner* is set. A valid header with a failed
+    packet is left in ``symbols.pending`` for the list search.
+    """
     head = symbols.take(0, 8)
     if head is None:
         return None
@@ -221,17 +435,27 @@ def _decode_symbols(symbols: _Symbols, sf: int, ldro: bool = False) -> tuple[byt
     data = nibbles[5:]
     need = 2 * (length + 2)
     position = 8
+    blocks: list[np.ndarray] = []
     while len(data) < need:
         mags = symbols.take(position, cr + 4)
         if mags is None:
             return None
+        blocks.append(mags)
         data += _decode_block(mags, sf, cr, ldro)
         position += cr + 4
     raw = bytes(data[2 * i] | data[2 * i + 1] << 4 for i in range(length + 2))
     payload = bytes(b ^ w for b, w in zip(raw[:length], whitening(length), strict=True))
-    if payload_crc(payload) != raw[length] | raw[length + 1] << 8:
-        return None
-    return payload, cr
+    if payload_crc(payload) == raw[length] | raw[length + 1] << 8:
+        return payload, cr
+    if inner:
+        if inner_crc_ok(payload) and payload.startswith(prefix):
+            return payload, cr
+        invalid = sum(
+            int((_bins_to_nibbles(m.argmax(axis=1)[None, :], sf, cr, ldro) < 0).sum())
+            for m in blocks
+        )
+        symbols.pending = _Pending(invalid, nibbles, cr, length, ldro, sf, blocks, prefix)
+    return None
 
 
 def _search(
@@ -247,6 +471,7 @@ def _search(
     down: np.ndarray,
     up: np.ndarray,
     first: int,
+    pending: list[tuple[int, _Pending, float, int]] | None = None,
 ) -> tuple[bytes, int, float, int] | None:
     """Try the timing and carrier steps for one symbol-bin *slope*; the first CRC match wins."""
     os_ = _OVERSAMPLE
@@ -278,11 +503,21 @@ def _search(
                 continue
             k = max(scores)[1]
             data_start = start + k * n + 6 * n + n // 4
-            result = _decode_symbols(_Symbols(signal, data_start, n, down), params.sf, params.ldro)
+            candidate = _Symbols(signal, data_start, n, down)
+            result = _decode_symbols(
+                candidate, params.sf, params.ldro, params.inner_crc, params.prefix
+            )
+            cfo_hz = (cfo + df) * params.bandwidth / n
+            sample_index = first + data_start * os_ + offset % os_
             if result is not None:
                 payload, cr = result
-                cfo_hz = (cfo + df) * params.bandwidth / n
-                return payload, cr, cfo_hz, first + data_start * os_ + offset % os_
+                return payload, cr, cfo_hz, sample_index
+            if pending is not None and candidate.pending is not None:
+                pending.append(
+                    (candidate.pending.invalid_rows, candidate.pending, cfo_hz, sample_index)
+                )
+                pending.sort(key=lambda item: item[0])
+                del pending[_LIST_HYPOTHESES:]
     return None
 
 
@@ -320,6 +555,7 @@ def _demodulate(
         if ratio > best_ratio:
             best_ratio, d = ratio, int(np.argmax(pair)) / zoom
 
+    pending: list[tuple[int, _Pending, float, int]] | None = [] if params.inner_crc else None
     centre = _wrap(u + d, n) / 2
     for alternative in (centre, centre + n / 2):  # u + d is ambiguous by n / 2
         cfo = _wrap(alternative, n)
@@ -331,10 +567,22 @@ def _demodulate(
             timing = _TIMING_STEPS if slope == 0 else _SLOPE_TIMING_STEPS
             carrier = _CARRIER_STEPS if slope == 0 else _SLOPE_CARRIER_STEPS
             result = _search(
-                span, params, p0, boundary, n, cfo, slope, timing, carrier, down, up, first
+                span, params, p0, boundary, n, cfo, slope, timing, carrier, down, up, first, pending
             )
             if result is not None:
                 return result
+    usable = [item for invalid, item, _cfo, _idx in pending or [] if invalid <= _LIST_MAX_INVALID]
+    if usable:
+        usable = [
+            item
+            for item in usable
+            if (item.length, item.cr, len(item.blocks))
+            == (usable[0].length, usable[0].cr, len(usable[0].blocks))
+        ]
+    if usable and pending:
+        repaired = _list_decode(usable)
+        if repaired is not None:
+            return repaired, usable[0].cr, pending[0][2], pending[0][3]
     return None
 
 
