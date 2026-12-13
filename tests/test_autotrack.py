@@ -444,6 +444,22 @@ class TestEarlyHandoffToOverlappingPass:
         assert mgr.check(_engine(engine), predictor) is None
         assert mgr.current_norad == _NORAD
 
+    def test_no_handoff_to_a_candidate_the_filter_rejects(self) -> None:
+        # A pass below Min El is not recorded: it must not end the current one.
+        mgr, engine, predictor = self._tracking(12.0)
+        asked: list[int] = []
+
+        def reject(norad: int) -> bool:
+            asked.append(norad)
+            return False
+
+        engine._elevations.update({_NORAD: 9.0, _NORAD_B: 1.0})
+        mgr.check(_engine(engine), predictor, handoff_filter=reject)
+        engine._elevations.update({_NORAD: 8.0, _NORAD_B: 2.0})
+        assert mgr.check(_engine(engine), predictor, handoff_filter=reject) is None
+        assert mgr.current_norad == _NORAD
+        assert asked == [_NORAD_B]
+
     def test_disabled_flag_waits_for_los(self) -> None:
         mgr, engine, predictor = self._tracking(12.0)
         engine._elevations.update({_NORAD: 9.0, _NORAD_B: 1.0})

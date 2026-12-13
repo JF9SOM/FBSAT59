@@ -78,3 +78,19 @@ def test_pass_is_looked_up_a_few_seconds_ahead() -> None:
     before = datetime.now(UTC)
     MainWindow._maybe_fire_autotrack_aos(win, 25544, "ISS", 0.0)
     assert (win._pass_predictor.times[0] - before).total_seconds() >= 4.0
+
+
+def test_low_pass_cannot_take_over_and_is_not_predicted_every_tick() -> None:
+    win = _fake_window(None, low=object())
+    win._autotrack_rejected_candidates = {}
+    assert MainWindow._autotrack_can_take_over(win, 47945) is False
+    assert MainWindow._autotrack_can_take_over(win, 47945) is False
+    assert win._pass_predictor.calls == 1
+    # The verdict on the pass being tracked is untouched.
+    assert win._autotrack_skipped_pass is None
+
+
+def test_high_enough_pass_can_take_over() -> None:
+    win = _fake_window(object())
+    win._autotrack_rejected_candidates = {}
+    assert MainWindow._autotrack_can_take_over(win, 25544) is True

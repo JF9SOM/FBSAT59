@@ -15,7 +15,8 @@ Autotrack List according to the following priority rules:
 4. Early handoff: once the current satellite is descending below
    HANDOFF_EL_DEG and another entry is already above the true horizon
    (and rising, or itself above HANDOFF_EL_DEG), switch without waiting
-   for LOS.
+   for LOS. An entry the caller's handoff_filter rejects (a pass that
+   will not be recorded) never cuts the current pass short.
 
 Usage::
 
@@ -29,6 +30,7 @@ Usage::
 from __future__ import annotations
 
 import sqlite3
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING
@@ -177,6 +179,7 @@ class AutotrackManager:
         min_el: float = 5.0,
         cached_elevations: dict[int, float] | None = None,
         early_handoff: bool = True,
+        handoff_filter: Callable[[int], bool] | None = None,
     ) -> tuple[int, str] | None:
         """Evaluate whether to switch to a different satellite.
 
@@ -194,6 +197,8 @@ class AutotrackManager:
                                Callers pass False when a switch must wait for LOS
                                (e.g. METEOR/HRPT reception needs SatDump to release
                                the SDR first).
+            handoff_filter:    Called with a rule 4 candidate's NORAD id; False
+                               keeps the current pass.
 
         Returns:
             (norad_cat_id, xpdr_uuid) if a switch should happen, else None.
@@ -231,8 +236,10 @@ class AutotrackManager:
                     prev_el = prev_elevations.get(n)
                     # Require the candidate to be rising (or high) so two
                     # satellites both low and descending cannot ping-pong.
-                    if el >= 0.0 and (
-                        el >= HANDOFF_EL_DEG or (prev_el is not None and el > prev_el)
+                    if (
+                        el >= 0.0
+                        and (el >= HANDOFF_EL_DEG or (prev_el is not None and el > prev_el))
+                        and (handoff_filter is None or handoff_filter(n))
                     ):
                         return self._commit_switch(entry)
 

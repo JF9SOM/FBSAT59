@@ -1119,6 +1119,8 @@ class MainWindow(QMainWindow):
         # (norad, LOS time) of the in-progress pass last judged to be below
         # Min El, so the per-second tick does not recompute it.
         self._autotrack_skipped_pass: tuple[int, datetime] | None = None
+        # Early-handoff candidates whose pass peaks below Min El: norad -> ask again at
+        self._autotrack_rejected_candidates: dict[int, datetime] = {}
         # Background warm-up of pass predictions (see _start_autotrack_warmup)
         self._autotrack_warmup_worker: _AutotrackWarmupWorker | None = None
         self._autotrack_warmup_gen: int = 0
@@ -2871,6 +2873,8 @@ class MainWindow(QMainWindow):
             # the SDR before the next satellite's start opens it.
             min_el=self._min_pass_el,
             early_handoff=not self._autotrack_meteor_record,
+            # A pass below Min El is not recorded, so it must not end this one.
+            handoff_filter=self._autotrack_can_take_over,
         )
         if result is None:
             # No satellite to switch to. This covers two very different
@@ -3030,6 +3034,30 @@ class MainWindow(QMainWindow):
             norad,
             self._min_pass_el,
         )
+        return False
+
+    def _autotrack_can_take_over(self, norad: int) -> bool:
+        """Whether the in-progress pass of *norad* is worth ending another pass for.
+
+        False when it peaks below Min El (its AOS actions would not fire). Unlike
+        _autotrack_pass_meets_min_el() this only asks; it records no verdict on
+        the pass, so it cannot disturb the one being tracked.
+        """
+        if self._pass_predictor is None:
+            return True
+        now = datetime.now(UTC)
+        rejected_until = self._autotrack_rejected_candidates.get(norad)
+        if rejected_until is not None and now < rejected_until:
+            return False
+        try:
+            current = self._pass_predictor.get_current_pass(norad, now + timedelta(seconds=5))
+        except Exception as exc:
+            logger.warning("Autotrack handoff pass check failed (norad=%s): %s", norad, exc)
+            return True
+        if current is not None:
+            return True
+        # Asked every tick while the passes overlap: do not predict it each time.
+        self._autotrack_rejected_candidates[norad] = now + timedelta(minutes=1)
         return False
 
     def _maybe_fire_autotrack_aos(self, norad: int, sat_name: str, el: float) -> bool:
