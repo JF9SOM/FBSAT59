@@ -26,6 +26,12 @@ baud / 4) is MSK, and MSK can be detected coherently:
    is left to comms.aprs.parser (ARICA-2's frames, for instance, are HDLC frames
    whose content is not an AX.25 header).
 
+Three such passes are run over every chunk and their frames merged: the standard
+one, one with a shorter phase-averaging window (follows a faster moving carrier)
+and one with impulsive noise suppressed first. Each of the two extra passes finds
+frames the standard one misses and also loses some it finds, so they run next to
+it rather than instead of it.
+
 The symbol timing is found by brute force: all 8 timing phases and both bit
 polarities are decoded and CRC-valid frames are merged. Frames are never
 "guessed" -- only CRC-valid frames are emitted.
@@ -73,6 +79,13 @@ _PHASE_WINDOW = 12
 # 512 rather than 128: on a real ARICA-2 pass (2026-10-14) it decodes 42 frames instead of 19
 # and is ~1 dB more sensitive on synthetic frames; the plateau runs to ~1024 (2048 is worse).
 _FREQ_BLOCK = 512
+# The extra passes of CoherentMskDecoder.decode() (measured on real passes 2026-12-15:
+# ARICA-2 213 -> 228 frames, and 8 -> 13; see docs/communications.md).
+_SHORT_PHASE_WINDOW = 5
+# Impulse suppression: lower edge of the "noise only" band relative to the baud
+# rate, and the smoothing time of its power envelope.
+_NOISE_EDGE_FACTOR = 1.1
+_NOISE_SMOOTH_S = 0.003
 # Chunk geometry (seconds). The overlap must exceed the longest frame plus its
 # preamble; 1 s covers 1024 bytes at 9600 baud and 512 bytes at 4800 baud. A
 # frame is reported at most one chunk after it ends.
@@ -174,10 +187,25 @@ def _track_carrier_phase(y: np.ndarray, phase: int, window: int = _PHASE_WINDOW)
     return np.asarray(np.interp(np.arange(len(y)), idx, theta_k))
 
 
-def _coherent_bits(y: np.ndarray, phase: int) -> np.ndarray:
+def suppress_impulses(iq: np.ndarray, sample_rate: float, baud: int) -> np.ndarray:
+    """Scale down the moments in which broadband noise rises above its usual level.
+
+    Local impulse noise covers the whole band for tens of milliseconds, so it shows outside the
+    signal too. Weighting each moment by the inverse of that noise power keeps the decoder from
+    trusting it (and from losing the carrier phase there).
+    """
+    taps = sp_signal.firwin(101, _NOISE_EDGE_FACTOR * baud, fs=sample_rate, pass_zero=False)
+    outside = sp_signal.fftconvolve(iq, taps, mode="same")
+    n = max(1, int(_NOISE_SMOOTH_S * sample_rate))
+    power = sp_signal.fftconvolve(np.abs(outside) ** 2, np.ones(n) / n, mode="same")
+    floor = float(np.median(power))
+    return np.asarray(iq * (floor / np.maximum(power, floor + 1e-30)), dtype=np.complex64)
+
+
+def _coherent_bits(y: np.ndarray, phase: int, window: int = _PHASE_WINDOW) -> np.ndarray:
     """Coherently detected raw (scrambled, NRZI) bits at timing phase *phase*."""
     spb = SAMPLES_PER_SYMBOL
-    theta = _track_carrier_phase(y, phase)
+    theta = _track_carrier_phase(y, phase, window)
     yd = y * np.exp(-1j * theta)
     n = (len(y) - phase) // spb
     if n < 2:
@@ -215,9 +243,21 @@ class CoherentMskDecoder:
         )
         self._lp_hz = lp
 
-    def _to_symbol_rate(self, iq: np.ndarray) -> np.ndarray:
-        y = sp_signal.resample_poly(iq, self._up, self._down)
+    def _resample(self, iq: np.ndarray) -> np.ndarray:
+        return np.asarray(sp_signal.resample_poly(iq, self._up, self._down))
+
+    def _lowpass(self, y: np.ndarray) -> np.ndarray:
         return np.asarray(sp_signal.lfilter(self._lp_taps, 1.0, y), dtype=np.complex64)
+
+    def _to_symbol_rate(self, iq: np.ndarray) -> np.ndarray:
+        return self._lowpass(self._resample(iq))
+
+    def _passes(self, iq: np.ndarray) -> list[tuple[np.ndarray, int]]:
+        """``(symbol-rate signal, phase window)`` of every pass of decode()."""
+        resampled = self._resample(iq)
+        y = self._lowpass(resampled)
+        quiet = self._lowpass(suppress_impulses(resampled, self.symbol_rate_hz, self.baud))
+        return [(y, _PHASE_WINDOW), (y, _SHORT_PHASE_WINDOW), (quiet, _PHASE_WINDOW)]
 
     def signal_present(self, iq: np.ndarray) -> bool:
         """Cheap gate: does in-band power stand out from the noise floor?"""
@@ -256,21 +296,21 @@ class CoherentMskDecoder:
     def decode(self, iq: np.ndarray) -> list[tuple[bytes, float]]:
         """Decode one chunk. Returns ``(frame, seconds_from_chunk_start)`` tuples.
 
-        The same frame decoded at several timing phases / polarities is merged.
+        The same frame decoded at several passes / timing phases / polarities is merged.
         """
         if not _SCIPY_AVAILABLE or len(iq) < 2048:
             return []
-        y = self._to_symbol_rate(iq)
         spb = SAMPLES_PER_SYMBOL
         found: list[tuple[bytes, float]] = []
-        for phase in range(spb):
-            raw = _coherent_bits(y, phase)
-            if len(raw) < 64:
-                continue
-            for invert in (0, 1):
-                bits = descramble_nrzi(raw ^ invert)
-                for frame, bit_idx in hdlc_frames(bits):
-                    found.append((frame, (bit_idx * spb + phase) / self.symbol_rate_hz))
+        for y, window in self._passes(iq):
+            for phase in range(spb):
+                raw = _coherent_bits(y, phase, window)
+                if len(raw) < 64:
+                    continue
+                for invert in (0, 1):
+                    bits = descramble_nrzi(raw ^ invert)
+                    for frame, bit_idx in hdlc_frames(bits):
+                        found.append((frame, (bit_idx * spb + phase) / self.symbol_rate_hz))
         return _merge_duplicates(found)
 
 

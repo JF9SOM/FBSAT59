@@ -53,10 +53,6 @@ _FRAME_MARGIN = 64
 _LONG_FRAME_SYMBOLS = 64 + 64 + 16 * (223 + 32)
 # Cost of a phase slip in viterbi(), in units of the mean decision magnitude.
 _SLIP_PENALTY = 8.0
-# Impulse noise weighting: the noise is measured above this fraction of the baud rate (outside
-# the signal) over this many seconds.
-_NOISE_EDGE_FACTOR = 1.1
-_NOISE_SMOOTH_S = 0.003
 
 
 def _bipolar(bits: str) -> np.ndarray:
@@ -180,21 +176,6 @@ def sync_positions(soft: np.ndarray) -> list[tuple[float, int]]:
     return [(float(score[i]), int(i)) for i in np.flatnonzero(np.abs(score) >= _SYNC_THRESHOLD)]
 
 
-def suppress_impulses(iq: np.ndarray, sample_rate: float, baud: int) -> np.ndarray:
-    """Scale down the moments in which broadband noise rises above its usual level.
-
-    Local impulse noise covers the whole band for tens of milliseconds, so it shows outside the
-    signal too. Weighting each moment by the inverse of that noise power keeps the decoder from
-    trusting it (and from losing the carrier phase there).
-    """
-    taps = sp_signal.firwin(101, _NOISE_EDGE_FACTOR * baud, fs=sample_rate, pass_zero=False)
-    outside = sp_signal.fftconvolve(iq, taps, mode="same")
-    n = max(1, int(_NOISE_SMOOTH_S * sample_rate))
-    power = sp_signal.fftconvolve(np.abs(outside) ** 2, np.ones(n) / n, mode="same")
-    floor = float(np.median(power))
-    return np.asarray(iq * (floor / np.maximum(power, floor + 1e-30)), dtype=np.complex64)
-
-
 class UspDecoder(msk.CoherentMskDecoder):
     """Chunk decoder: complex I/Q at *sample_rate* -> USP (AX.25) frames."""
 
@@ -253,7 +234,7 @@ class UspDecoder(msk.CoherentMskDecoder):
         if sp_signal is None or len(iq) < 2048 or not rs_ccsds.is_available():
             return []
         resampled = sp_signal.resample_poly(iq, self._up, self._down)
-        resampled = suppress_impulses(resampled, self.symbol_rate_hz, self.baud)
+        resampled = msk.suppress_impulses(resampled, self.symbol_rate_hz, self.baud)
         found: list[tuple[bytes, float]] = []
         for position, members in self._frame_groups(
             self._soft_streams(resampled, _SEARCH_SETTINGS)
