@@ -59,6 +59,8 @@ def test_viterbi_survives_a_phase_slip() -> None:
 
 
 def test_frame_round_trip_through_the_usp_layers() -> None:
+    if not rs_ccsds.is_available():
+        pytest.skip("reed-solomon-ccsds is not installed")
     frame = _ax25_frame()
     coded = _symbols(frame)[128:]
     wave = np.cumprod(coded).astype(np.float32)
