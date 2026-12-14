@@ -322,11 +322,13 @@ def _ax25_address(field: bytes) -> tuple[str, int]:
 def gr_block(frame: bytes, baud: int) -> str:
     """*frame* as the text gr_satellites prints for a packet, so it is shown the same way.
 
-    An AX.25 UI frame gives the address and info lines; anything else is a hex dump.
+    A frame with an AX.25 address field and PID 0xF0 gives the address and info lines; anything
+    else is a hex dump. The control byte is not checked: Sputnix satellites send 0x00, not the
+    0x03 of a UI frame.
     """
     title = f"-> Packet from {baud} baud USP (built-in decoder)"
     end = next((i for i in range(6, min(len(frame), 70), 7) if frame[i] & 1), None)
-    if end is not None and end >= 13 and frame[end + 1 : end + 3] == b"\x03\xf0":
+    if end is not None and end >= 13 and frame[end + 2 : end + 3] == b"\xf0":
         lines = [title, "Container:"]
         for at in range(0, end + 1, 7):
             callsign, ssid = _ax25_address(frame[at : at + 7])

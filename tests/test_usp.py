@@ -122,3 +122,11 @@ def test_backend_drops_a_frame_gr_satellites_already_reported() -> None:
     worker._deliver_usp(b"same", 9600)
     worker._deliver_usp(b"other", 9600)
     assert raws == [b"same", b"other"]
+
+
+def test_gr_block_names_the_sender_of_a_sputnix_frame() -> None:
+    from ui.telemetry_tab import parse_gr_packet
+
+    # header of a real Luca frame (control byte 0x00)
+    frame = bytes.fromhex("a464829c8c4060a4a67260a6406300f046420200")
+    assert parse_gr_packet(usp.gr_block(frame, 9600)) == (["R2ANF", "RS90S-1"], frame[16:])
