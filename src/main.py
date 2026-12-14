@@ -478,6 +478,7 @@ from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import QApplication, QMessageBox, QSplashScreen
 
 from core.engine import PassPredictor, SatelliteEngine
+from core.exception_log import install_exception_logging
 from core.location import LocationManager, LocationSource
 from data.database import get_db_path, init_database
 from data.tle_manager import TLEManager
@@ -504,6 +505,7 @@ def _setup_logging() -> None:
 
 
 _setup_logging()
+install_exception_logging()
 logger = logging.getLogger(__name__)
 
 
