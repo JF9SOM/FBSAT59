@@ -350,6 +350,25 @@ class TestExtraSatyaml:
             path = backend.extra_satyaml_path(57172)
         assert path == backend._OVERRIDE_SATYAML_DIR / "UmKA-1.yml"
 
+    def test_shipped_luca_definition_keeps_both_bauds(self, tmp_path: Path) -> None:
+        """Luca keeps 2k4 and 9k6, with or without a catalog entry of its own."""
+        import yaml
+
+        extra = backend._EXTRA_SATYAML_DIR / "Luca.yml"
+        override = backend._OVERRIDE_SATYAML_DIR / "Luca.yml"
+        assert extra.read_text() == override.read_text()
+        data = yaml.safe_load(extra.read_text())
+        assert data["norad"] == 67287
+        assert [tx["baudrate"] for tx in data["transmitters"].values()] == [2400, 9600]
+        assert {tx["framing"] for tx in data["transmitters"].values()} == {"USP"}
+
+        stock = tmp_path / "stock"
+        stock.mkdir()
+        with patch.object(backend, "_satyaml_dir", return_value=stock):
+            assert backend.extra_satyaml_path(67287) == extra
+            (stock / "Luca.yml").write_text("name: Luca\nnorad: 67287\ntransmitters: {}\n")
+            assert backend.extra_satyaml_path(67287) == override
+
     @pytest.mark.parametrize(("suffix", "norad"), [("2V", 98208), ("2X", 98209)])
     def test_shipped_erminaz_vhf_definitions(self, suffix: str, norad: int) -> None:
         import yaml

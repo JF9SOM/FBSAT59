@@ -1,0 +1,30 @@
+# Luca (RS90S, NORAD 67287), a Sputnix platform CubeSat. The upstream gr-satellites entry
+# (python/satyaml/Luca.yml, added 2026-01-13, in no release yet) lists only the 2400 baud USP
+# downlink; SatNOGS also lists 9600 baud, which a real IQ recording (2026-12-13) showed on air.
+# Standard gr_satellites decoded no frame from that recording; one of its bursts did decode with
+# another demodulator in front of the gr-satellites USP decoder.
+# gr_satellites_override/Luca.yml is an identical copy, so that a later catalog entry does not
+# drop the 9600 baud downlink. Change both together.
+name: Luca
+alternative_names:
+  - Luca-01
+  - RS90S
+norad: 67287
+data:
+  &tlm Telemetry:
+    telemetry: ax25
+transmitters:
+  2k4 FSK USP downlink:
+    frequency: 437.180e+6
+    modulation: FSK
+    baudrate: 2400
+    framing: USP
+    data:
+    - *tlm
+  9k6 FSK USP downlink:
+    frequency: 437.180e+6
+    modulation: FSK
+    baudrate: 9600
+    framing: USP
+    data:
+    - *tlm
