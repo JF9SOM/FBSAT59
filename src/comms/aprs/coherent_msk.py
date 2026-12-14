@@ -144,11 +144,12 @@ def hdlc_frames(bits: np.ndarray) -> list[tuple[bytes, int]]:
     return frames
 
 
-def _track_carrier_phase(y: np.ndarray, phase: int) -> np.ndarray:
+def _track_carrier_phase(y: np.ndarray, phase: int, window: int = _PHASE_WINDOW) -> np.ndarray:
     """Per-sample carrier phase (rad) estimated from the symbol-boundary samples.
 
-    *y* is the complex signal at SAMPLES_PER_SYMBOL samples/symbol and *phase* the
-    timing phase (0..SAMPLES_PER_SYMBOL-1) of the boundary samples.
+    *y* is the complex signal at SAMPLES_PER_SYMBOL samples/symbol, *phase* the
+    timing phase (0..SAMPLES_PER_SYMBOL-1) of the boundary samples and *window* the
+    averaging length in symbols each side.
     """
     spb = SAMPLES_PER_SYMBOL
     z = y[phase::spb]
@@ -165,8 +166,8 @@ def _track_carrier_phase(y: np.ndarray, phase: int) -> np.ndarray:
     cum = np.cumsum(slope)  # residual carrier frequency, integrated
     u2 = (w * np.exp(-1j * cum)) ** 2
     csum = np.concatenate([[0], np.cumsum(u2)])
-    lo = np.clip(k - _PHASE_WINDOW, 0, n)
-    hi = np.clip(k + _PHASE_WINDOW + 1, 0, n)
+    lo = np.clip(k - window, 0, n)
+    hi = np.clip(k + window + 1, 0, n)
     theta_2 = np.unwrap(np.angle(csum[hi] - csum[lo]))  # continuous 2*theta
     theta_k = theta_2 / 2.0 + cum
     idx = phase + spb * k

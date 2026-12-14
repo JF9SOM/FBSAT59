@@ -494,7 +494,7 @@ class TestStartKissServerWiring:
         assert "127.0.0.1" in cmd
         assert b.started_norad == 25544
         assert b.kiss_supported is True
-        mock_reader_cls.assert_called_once_with(54321, b.raw_frame_received.emit)
+        mock_reader_cls.assert_called_once_with(54321, b._on_kiss_frame)
         mock_reader_cls.return_value.start.assert_called_once()
         b.stop()
         mock_reader_cls.return_value.close.assert_called_once()

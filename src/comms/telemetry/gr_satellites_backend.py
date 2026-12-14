@@ -21,11 +21,12 @@ import subprocess
 import sys
 import threading
 import time
+from collections import deque
 from collections.abc import Callable
 from pathlib import Path
 
 import numpy as np
-from PySide6.QtCore import QObject, Signal
+from PySide6.QtCore import QObject, QTimer, Signal
 
 from comms.aprs.direwolf import _kiss_decode_frames
 from comms.meteor.fft_waterfall import find_free_port
@@ -34,6 +35,7 @@ from comms.telemetry.gr_satellites_install import (
     find_gr_satellites_executable,
     resolve_gr_satellites_command,
 )
+from comms.telemetry.usp import UspSdrDemod, gr_block
 
 # Path that makes a *system* (apt) gr_satellites find system gnuradio + NumPy 1.x
 _GR_PYTHONPATH = "/usr/lib/python3/dist-packages"
@@ -69,6 +71,11 @@ _UDP_PORT = 7356
 # so 32 KiB datagrams meant gr_satellites never received a single sample on macOS. A whole
 # number of complex64 samples (8 bytes each), and well below every platform's limit.
 _UDP_CHUNK_BYTES = 8192
+
+# A frame of the built-in USP decoder waits this long for gr_satellites to report the same one,
+# and counts as the same if gr_satellites reported it within the second span.
+_USP_HOLD_MS = 2000
+_USP_SAME_FRAME_S = 10.0
 
 # How long to wait for gr_satellites' --kiss_server to accept a connection
 # after Popen returns (the subprocess needs a moment to bind it).
@@ -220,6 +227,28 @@ def extra_satyaml_path(norad: int) -> Path | None:
         ):
             return yml
     return None
+
+
+# Downlinks the built-in coherent USP decoder (comms.telemetry.usp) runs next to gr_satellites.
+_USP_BAUDS = (4800, 9600)
+
+
+def usp_bauds(norad: int) -> list[int]:
+    """The USP FSK baud rates of *norad* that the built-in decoder handles."""
+    bauds: set[int] = set()
+    for _, data in _catalog_entries():
+        transmitters = data.get("transmitters")
+        if data.get("norad") != norad or not isinstance(transmitters, dict):
+            continue
+        for tx in transmitters.values():
+            if (
+                isinstance(tx, dict)
+                and tx.get("framing") == "USP"
+                and tx.get("modulation") in ("FSK", "GMSK")
+                and tx.get("baudrate") in _USP_BAUDS
+            ):
+                bauds.add(int(tx["baudrate"]))
+    return sorted(bauds)
 
 
 def list_gr_satellites_norads() -> set[int]:
@@ -508,6 +537,8 @@ class GrSatellitesBackend(QObject):
         self._kiss_reader: _KissFrameReader | None = None
         self._started_norad: int | None = None
         self._kiss_supported = False
+        self._usp_demods: list[UspSdrDemod] = []
+        self._kiss_recent: deque[tuple[float, bytes]] = deque(maxlen=64)
 
     @property
     def is_running(self) -> bool:
@@ -624,7 +655,7 @@ class GrSatellitesBackend(QObject):
 
         self._started_norad = norad
         if kiss_port is not None:
-            self._kiss_reader = _KissFrameReader(kiss_port, self.raw_frame_received.emit)
+            self._kiss_reader = _KissFrameReader(kiss_port, self._on_kiss_frame)
             self._kiss_reader.start()
 
         self._forwarder = _UdpIqForwarder(_UDP_PORT)
@@ -632,6 +663,7 @@ class GrSatellitesBackend(QObject):
         self._pipeline = pipeline
         with contextlib.suppress(AttributeError):
             pipeline.subscribe(self._forwarder.push_samples)  # type: ignore[attr-defined]
+        self._start_usp(catalog_norad if catalog_norad is not None else norad, samp_rate)
 
         status = f"gr-satellites running (NORAD {norad})"
         if not self._kiss_supported:
@@ -649,6 +681,11 @@ class GrSatellitesBackend(QObject):
         the same "stop the producer before joining" lesson learned from
         AudioBridge/Direwolf (see docs/communications.md).
         """
+        pipeline = self._pipeline
+        for demod in self._usp_demods:
+            with contextlib.suppress(AttributeError):
+                pipeline.unsubscribe(demod.push_samples)  # type: ignore[union-attr]
+
         if self._forwarder is not None and self._pipeline is not None:
             with contextlib.suppress(AttributeError):
                 self._pipeline.unsubscribe(self._forwarder.push_samples)  # type: ignore[attr-defined]
@@ -656,6 +693,8 @@ class GrSatellitesBackend(QObject):
             self._forwarder.close()
             self._forwarder = None
             self._pipeline = None
+
+        self._stop_usp()
 
         if self._kiss_reader is not None:
             self._kiss_reader.close()
@@ -680,6 +719,46 @@ class GrSatellitesBackend(QObject):
         self._started_norad = None
 
         self.status_changed.emit("gr-satellites stopped")
+
+    # ------------------------------------------------------------------
+    # built-in USP decoder (next to gr_satellites)
+
+    def _start_usp(self, norad: int, samp_rate: int) -> None:
+        """Run the coherent USP decoder on the same I/Q for this satellite's USP downlinks."""
+        self._kiss_recent.clear()
+        pipeline = self._pipeline
+        for baud in usp_bauds(norad):
+            demod = UspSdrDemod(samp_rate, baud)
+            demod.frame_received.connect(self._on_usp_frame)
+            demod.setObjectName(str(baud))
+            demod.start()
+            self._usp_demods.append(demod)
+            with contextlib.suppress(AttributeError):
+                pipeline.subscribe(demod.push_samples)  # type: ignore[union-attr]
+
+    def _stop_usp(self) -> None:
+        for demod in self._usp_demods:
+            demod.stop()
+        self._usp_demods = []
+
+    def _on_kiss_frame(self, raw: bytes) -> None:
+        self._kiss_recent.append((time.monotonic(), raw))
+        self.raw_frame_received.emit(raw)
+
+    def _on_usp_frame(self, raw: bytes) -> None:
+        demod = self.sender()
+        baud = int(demod.objectName()) if demod is not None else 9600
+        QTimer.singleShot(_USP_HOLD_MS, lambda: self._deliver_usp(raw, baud))
+
+    def _deliver_usp(self, raw: bytes, baud: int) -> None:
+        """Report a built-in decoder's frame unless gr_satellites already did."""
+        if not self._usp_demods:
+            return  # stopped in the meantime
+        horizon = time.monotonic() - _USP_SAME_FRAME_S
+        if any(at >= horizon and frame == raw for at, frame in self._kiss_recent):
+            return
+        self.raw_frame_received.emit(raw)
+        self.telemetry_received.emit(gr_block(raw, baud))
 
     # ------------------------------------------------------------------
     # stdout parser

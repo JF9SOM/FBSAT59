@@ -18,6 +18,7 @@ import sys
 import tempfile
 import threading
 import time
+from collections import Counter
 from pathlib import Path
 from typing import Any
 
@@ -30,10 +31,12 @@ from comms.telemetry.gr_satellites_backend import (
     _supports_kiss_server,
     build_gr_env,
     satellite_argument,
+    usp_bauds,
 )
 from comms.telemetry.gr_satellites_install import resolve_gr_satellites_command
 from comms.telemetry.gr_satellites_log import get_gr_satellites_logger
-from comms.telemetry.iq_wav import WavError, iter_iq_blocks, read_wav_info
+from comms.telemetry.iq_wav import WavError, WavInfo, iter_iq_blocks, read_wav_info
+from comms.telemetry.usp import UspStream, gr_block
 
 # How much of the recording is decoded to measure gr_satellites' own start-up time.
 _CALIBRATION_S = 1.0
@@ -97,6 +100,7 @@ class GrFileDecoder(QThread):
     ) -> None:
         super().__init__(parent)
         self._path = Path(path)
+        self._norad = catalog_norad if catalog_norad is not None else norad
         self._sat_arg = satellite_argument(catalog_norad if catalog_norad is not None else norad)
         self._cancel = threading.Event()
         self._proc: subprocess.Popen[str] | None = None
@@ -179,6 +183,28 @@ class GrFileDecoder(QThread):
         except OSError:
             return []
 
+    def _decode_usp(self, info: WavInfo, known: list[bytes]) -> list[tuple[str, float, bytes]]:
+        """Frames the built-in USP decoder finds in the recording beyond gr_satellites' *known*."""
+        unmatched = Counter(known)
+        extra: list[tuple[str, float, bytes]] = []
+        for baud in usp_bauds(self._norad):
+            stream = UspStream(info.sample_rate, baud)
+
+            def take(frames: list[bytes], stream: UspStream = stream, baud: int = baud) -> None:
+                for raw, seconds in zip(frames, stream.last_frame_times, strict=True):
+                    if unmatched[raw] > 0:
+                        unmatched[raw] -= 1
+                        continue
+                    extra.append((gr_block(raw, baud), seconds, raw))
+                    self.progress.emit(-1.0, len(known) + len(extra))
+
+            for block in iter_iq_blocks(self._path, info):
+                if self._cancel.is_set():
+                    return []
+                take(stream.feed(block))
+            take(stream.flush())
+        return extra
+
     def run(self) -> None:
         try:
             info = read_wav_info(self._path)
@@ -208,11 +234,23 @@ class GrFileDecoder(QThread):
         # The text blocks and the KISS frames come in the same order; only pair them when
         # there are as many of each.
         paired = len(frames) == len(blocks)
-        for i, (text, arrival) in enumerate(blocks):
-            self.frame_found.emit(
+        found = [
+            (
                 text,
                 estimate_frame_seconds(arrival, total, overhead, info.duration_s),
                 frames[i] if paired else b"",
             )
-        self.progress.emit(1.0, len(blocks))
-        self.decoded.emit(info.duration_s, time.monotonic() - started, len(blocks))
+            for i, (text, arrival) in enumerate(blocks)
+        ]
+        # Without gr_satellites' frame bytes a frame found twice could not be told apart.
+        if paired or not blocks:
+            try:
+                found += self._decode_usp(info, frames if paired else [])
+            except (OSError, WavError) as exc:
+                get_gr_satellites_logger().info("built-in USP decoder failed: %s", exc)
+            if self._cancel.is_set():
+                return
+        for text, seconds, raw in sorted(found, key=lambda item: item[1]):
+            self.frame_found.emit(text, seconds, raw)
+        self.progress.emit(1.0, len(found))
+        self.decoded.emit(info.duration_s, time.monotonic() - started, len(found))
