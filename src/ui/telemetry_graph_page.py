@@ -294,7 +294,11 @@ class TelemetryGraphPage(QWidget):
         while self._column_layout.count():
             item = self._column_layout.takeAt(0)
             widget = item.widget() if item is not None else None
-            if widget is not None:
+            if widget is self._empty:
+                # The placeholder is reused by later rebuilds: detach it, never delete it.
+                widget.hide()
+                widget.setParent(None)
+            elif widget is not None:
                 widget.setParent(None)
                 widget.deleteLater()
 

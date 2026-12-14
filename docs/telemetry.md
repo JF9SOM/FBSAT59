@@ -2087,6 +2087,16 @@ MARINA の実録音を CW TLM で解読したとき、CW Decoder タブでは `D
 
 ---
 
+- **「グラフにするものが無い」ラベルは削除しない（2026-12-14 修正）**: `_clear_column()` が `_empty` まで
+  `deleteLater()` していたため、衛星の切り替え 3 回目あたりから `_rebuild_charts()` が
+  `RuntimeError: ... QLabel already deleted` になった。例外が `_on_sat_selected` を途中で止め、
+  **Telemetry タブを開いていると、以後どの衛星を選んでもトランスミッター欄とパス一覧が更新されなかった**
+  （v0.3.96 に含まれる）。テストで `deleteLater()` を実行させるには
+  `QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)` が必要（無いと再現しない）
+- **捕まえていない例外はログに残る（2026-12-14）**: Qt スロット内の例外は端末にしか出ず、この不具合は
+  `fbsat59.log` に何も残らなかった。`core/exception_log.py` が `sys.excepthook` /
+  `threading.excepthook` を `logging`（ロガー名 `uncaught`）へ回す
+
 ## 「LoRa」モード（2026-12-08 追加、第1段階＝録音ファイルのみ）
 
 - 構成: `comms/telemetry/lora_phy.py`（numpy のみの受信機。20 秒ずつ処理し、**ペイロード CRC が一致した

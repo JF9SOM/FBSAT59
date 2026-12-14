@@ -6,7 +6,7 @@ import json
 import sqlite3
 
 import pytest
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QCoreApplication, QEvent, Qt
 from pytestqt.qtbot import QtBot
 
 from ui.telemetry_graph_page import TelemetryGraphPage
@@ -85,3 +85,17 @@ def test_satellite_without_numeric_fields(qtbot: QtBot, conn: sqlite3.Connection
     assert page.set_satellite(conn, 99999) is False
     assert page._tree.topLevelItemCount() == 0
     assert page.set_satellite(None, None) is False
+
+
+def test_placeholder_survives_repeated_satellite_changes(
+    qtbot: QtBot, conn: sqlite3.Connection
+) -> None:
+    """The "nothing to graph" label is reused: deleting it broke every later satellite change."""
+    page = TelemetryGraphPage()
+    qtbot.addWidget(page)
+    for norad in (1, 2, NORAD, 3, 4, NORAD):
+        assert page.set_satellite(conn, norad) is (norad == NORAD)
+        # Run the pending deleteLater() calls, as the event loop does between two clicks.
+        QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+    page.set_satellite(conn, 5)
+    assert page._column_layout.indexOf(page._empty) >= 0
