@@ -398,3 +398,30 @@ def test_list_search_repairs_weak_early_symbols() -> None:
         signal[a : a + n * os_] = signal[a : a + n * os_] * 0.8 + wrong * 1.0
     params = lora_phy.LoraParams(62500, 8, inner_crc=True, prefix=bytes(4))
     assert _decode(signal, params) == [_INNER_PAYLOAD]
+
+
+def _retry_params() -> lora_phy.LoraParams:
+    return lora_fields.LORA_SATELLITES[lora_fields.PROVES_ELECTRA]
+
+
+def test_demodulate_retries_from_shifted_starts_only_after_a_valid_header(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    n = 1 << _retry_params().sf
+    seen: list[int] = []
+    good = (b"x", 1, 0.0, 5)
+
+    def fake(_f: np.ndarray, _p: lora_phy.LoraParams, start: int):  # type: ignore[no-untyped-def]
+        seen.append(start)
+        return (good if start == 1000 + 3 * n // 16 else None), True
+
+    monkeypatch.setattr(lora_phy, "_demodulate_once", fake)
+    assert lora_phy._demodulate(np.zeros(1), _retry_params(), 1000) == good
+    assert seen == [1000, 1000 + 2 * n // 16, 1000 - 4 * n // 16, 1000 + 3 * n // 16]
+
+    seen.clear()
+    monkeypatch.setattr(
+        lora_phy, "_demodulate_once", lambda _f, _p, s: (seen.append(s), (None, False))[1]
+    )
+    assert lora_phy._demodulate(np.zeros(1), _retry_params(), 1000) is None
+    assert seen == [1000]  # no valid header: no retries

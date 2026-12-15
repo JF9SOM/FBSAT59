@@ -305,6 +305,8 @@ _LIST_MISALIGN_COST = 400.0
 _LIST_BLOCK_KEEP = 6
 _LIST_COST_WINDOW = 60.0
 _LIST_MAX_INVALID = 200
+# Shifted preamble starts (in sixteenths of a symbol) tried after a valid-header failure.
+_RETRY_SHIFTS = (2, -4, 3)
 
 
 def _block_candidates(
@@ -528,7 +530,30 @@ def _demodulate(
 
     *filtered* is the channel at ``_OVERSAMPLE`` samples per chip. Returns
     (payload, coding rate, CFO in Hz, sample index of the first data symbol).
+
+    A packet near the limit decodes only when the carrier estimate taken from the preamble
+    happens to land on a lucky grid point, and that estimate shifts with the start position
+    the preamble search handed over. So when the packet has a valid header but did not check
+    out, it is tried again from a few shifted starts (the extra work only happens then).
     """
+    n = 1 << params.sf
+    result, has_header = _demodulate_once(filtered, params, preamble)
+    if result is not None or not has_header:
+        return result
+    for shift in _RETRY_SHIFTS:
+        start = preamble + shift * n // 16
+        if start < 0:
+            continue
+        result, _ = _demodulate_once(filtered, params, start)
+        if result is not None:
+            return result
+    return None
+
+
+def _demodulate_once(
+    filtered: np.ndarray, params: LoraParams, preamble: int
+) -> tuple[tuple[bytes, int, float, int] | None, bool]:
+    """One attempt of _demodulate: (result, whether a valid header was read)."""
     n = 1 << params.sf
     os_ = _OVERSAMPLE
     first = max(0, preamble - 20 * n) * os_
@@ -570,7 +595,7 @@ def _demodulate(
                 span, params, p0, boundary, n, cfo, slope, timing, carrier, down, up, first, pending
             )
             if result is not None:
-                return result
+                return result, True
     usable = [item for invalid, item, _cfo, _idx in pending or [] if invalid <= _LIST_MAX_INVALID]
     if usable:
         usable = [
@@ -582,8 +607,8 @@ def _demodulate(
     if usable and pending:
         repaired = _list_decode(usable)
         if repaired is not None:
-            return repaired, usable[0].cr, pending[0][2], pending[0][3]
-    return None
+            return (repaired, usable[0].cr, pending[0][2], pending[0][3]), True
+    return None, bool(usable)
 
 
 class LoraBurst(NamedTuple):

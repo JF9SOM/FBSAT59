@@ -2288,3 +2288,18 @@ Fast 解析は `GrFileDecoder`）。同じフレーム（KISS の生バイトが
 （GPDでARICA-2の898件が80秒かかり、画面が応答しなくなった）。`TelemetryTab._scroll_once()` の中では
 自動スクロールを止め、抜けるときに1回だけ行う（同じデータで0.7秒）。大量の行をまとめて足す処理を
 増やすときは、この中で実行すること。
+
+## LoRa: retry from shifted preamble starts (2026-12-15)
+
+PROVES - Electra's 252-byte packet (recording 2026-12-15, 312 s in) decoded from the file but not live.
+The preamble is always found (score about 22 against a threshold of 5); what varies is the demodulation:
+the carrier estimate taken from the preamble moves by about 0.06 bin with the start position handed
+over by `_find_preambles` (a function of where the 20 s chunk begins), and a packet this weak decodes
+(through the list search) only for some of those estimates: 6 of 13 start offsets, 5 of 8 chunk
+alignments. Finer carrier steps made it worse (0/13: the 30-hypothesis list fills with near-duplicates);
+more list evaluations alone changed nothing.
+
+`_demodulate` now retries from three shifted starts (+2/16, -4/16, +3/16 of a symbol) when the first
+attempt read a valid header but no packet checked out. Result on the same recording: 12 of 13 start
+offsets and 8 of 8 chunk alignments. The retry costs time only for such packets. The shifts were chosen
+from this one packet, so treat them as a measured improvement for marginal packets, not a guarantee.
