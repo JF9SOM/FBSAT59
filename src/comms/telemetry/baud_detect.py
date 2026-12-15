@@ -47,6 +47,20 @@ def detect_baud_from_transmitter(xpdr: dict[str, Any] | None) -> str | None:
     )
 
 
+def bauds_from_transmitters(xpdrs: Iterable[dict[str, Any]]) -> set[str]:
+    """The AX.25 bauds ("1200"/"4800"/"9600") a satellite's DB transmitters use.
+
+    Transmitters with no baud marker (CW, BPSK, ...) add nothing, so an empty set
+    means "unknown", never "none".
+    """
+    found: set[str] = set()
+    for xpdr in xpdrs:
+        baud = detect_baud_from_transmitter(xpdr)
+        if baud:
+            found.add(baud)
+    return found
+
+
 def detect_baud_from_satyaml(tx_names: Iterable[str], baudrates: Iterable[Any]) -> str | None:
     """Detect baud from gr-satellites transmitter names, then their baudrates.
 

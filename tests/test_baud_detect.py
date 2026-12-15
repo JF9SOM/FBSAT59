@@ -3,6 +3,7 @@
 import pytest
 
 from comms.telemetry.baud_detect import (
+    bauds_from_transmitters,
     detect_baud_from_satyaml,
     detect_baud_from_text,
     detect_baud_from_transmitter,
@@ -45,3 +46,22 @@ def test_satyaml_picks_fastest_of_several_rates() -> None:
     names = ["1k2 FSK USP downlink", "2k4 FSK USP downlink", "4k8 FSK downlink", "9k6 FSK downlink"]
     assert detect_baud_from_satyaml(names, [1200, 2400, 4800, 9600]) == "9600"
     assert detect_baud_from_satyaml(["FSK"], [1200, 4800]) == "4800"
+
+
+def test_bauds_from_transmitters_ignores_transmitters_without_a_baud_marker() -> None:
+    xpdrs = [
+        {"description": "Mode U - AFSK1k2 TLM", "baud": 1200},
+        {"description": "Mode U - CW", "baud": 24},
+        {"description": "C-Band(High Speed Data)", "baud": None},
+    ]
+    assert bauds_from_transmitters(xpdrs) == {"1200"}
+
+
+def test_bauds_from_transmitters_is_empty_when_nothing_is_known() -> None:
+    assert bauds_from_transmitters([{"description": "Mode U - CW", "baud": None}]) == set()
+    assert bauds_from_transmitters([]) == set()
+
+
+def test_bauds_from_transmitters_keeps_every_rate_of_a_multi_rate_satellite() -> None:
+    xpdrs = [{"description": "GMSK 4k8 TLM", "baud": 4800}, {"description": "x", "baud": 9600}]
+    assert bauds_from_transmitters(xpdrs) == {"4800", "9600"}

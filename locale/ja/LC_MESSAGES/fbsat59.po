@@ -9628,3 +9628,22 @@ msgstr "保存しました: {path}   （{size:.2f} GB、取りこぼし: {ov}）
 
 msgid "Iridium"
 msgstr "Iridium"
+
+#: src/ui/telemetry_tab.py
+msgid ""
+"Ignored %(n)d frame(s) that are not AX.25 at %(baud)s baud, a rate this "
+"satellite does not use (noise): not logged, not sent to SatNOGS. Check the "
+"Baud setting."
+msgstr ""
+"この衛星が使わない速度（%(baud)s baud）で、AX.25ではないフレームを%(n)d件無視"
+"しました（雑音）：ログに記録せず、SatNOGSにも送信しません。Baudの設定を確認"
+"してください。"
+
+#: src/ui/telemetry_tab.py
+msgid ""
+"{k} more frame(s) ignored as noise (not AX.25 at a rate this satellite does "
+"not use): not shown, not logged, not sent to SatNOGS. Check the Baud setting."
+msgstr ""
+"さらに{k}件のフレームを雑音（この衛星が使わない速度で、AX.25ではない）として"
+"無視しました：表示せず、ログにも記録せず、SatNOGSにも送信しません。Baudの設定"
+"を確認してください。"

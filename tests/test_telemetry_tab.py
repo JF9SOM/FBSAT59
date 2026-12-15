@@ -1903,3 +1903,92 @@ def test_lora_mode_shows_the_satnogs_buttons_and_uploads_a_frame(
     tab._table.selectRow(0)
     assert [r.raw for r in tab._selected_ax25_rows()] == [payload]
     tab._fast_job = None  # nothing to stop
+
+
+def _add_afsk_satellite(conn: sqlite3.Connection, norad: int, name: str, baud: int) -> None:
+    conn.execute(
+        "INSERT INTO satellites (norad_cat_id, name, is_hidden) VALUES (?, ?, 0)", (norad, name)
+    )
+    conn.execute(
+        "INSERT INTO transmitters (uuid, norad_cat_id, description, mode, baud, alive) "
+        "VALUES (?, ?, ?, 'AFSK', ?, 1)",
+        (f"u{norad}", norad, f"Mode U - AFSK1k2 TLM {baud}", baud),
+    )
+
+
+def test_picking_a_satellite_sets_the_baud_to_its_own_rate(
+    qtbot: QtBot, conn: sqlite3.Connection
+) -> None:
+    """A rate left by another satellite (9600) must not stay when OrigamiSat-2 (1200) is picked."""
+    _add_afsk_satellite(conn, 68795, "OrigamiSat-2", 1200)
+    conn.execute("INSERT INTO app_settings (key, value) VALUES ('telemetry_ax25_baud', '9600')")
+    tab = TelemetryTab(conn, _FakeRadioControl())
+    qtbot.addWidget(tab)
+    assert tab._baud_combo.currentData() == "9600"
+    tab._combo_afsk_sat.setCurrentIndex(tab._combo_afsk_sat.findData(68795))
+    tab._on_afsk_sat_changed(0)
+    assert tab._baud_combo.currentData() == "1200"
+
+
+def test_coming_back_to_ax25_mode_follows_the_satellite_baud(
+    qtbot: QtBot, conn: sqlite3.Connection
+) -> None:
+    _add_afsk_satellite(conn, 68795, "OrigamiSat-2", 1200)
+    tab = TelemetryTab(conn, _FakeRadioControl())
+    qtbot.addWidget(tab)
+    tab._combo_afsk_sat.setCurrentIndex(tab._combo_afsk_sat.findData(68795))
+    tab._baud_combo.setCurrentIndex(tab._baud_combo.findData("9600"))  # as gr-satellites does
+    tab._on_mode_changed(0)
+    assert tab._baud_combo.currentData() == "1200"
+
+
+def test_a_satellite_with_two_rates_keeps_the_users_baud(
+    qtbot: QtBot, conn: sqlite3.Connection
+) -> None:
+    _add_afsk_satellite(conn, 57172, "UmKA-1", 4800)
+    conn.execute(
+        "INSERT INTO transmitters (uuid, norad_cat_id, description, mode, baud, alive) "
+        "VALUES ('u2', 57172, 'GMSK 9k6 TLM', 'GMSK', 9600, 1)"
+    )
+    tab = TelemetryTab(conn, _FakeRadioControl())
+    qtbot.addWidget(tab)
+    tab._baud_combo.setCurrentIndex(tab._baud_combo.findData("9600"))
+    tab._sync_baud_to_satellite(57172)
+    assert tab._baud_combo.currentData() == "9600"
+
+
+def _noise_frame_tab(
+    qtbot: QtBot, conn: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch, baud: str
+) -> tuple[TelemetryTab, _RecordingUploader]:
+    rec = _RecordingUploader()
+    monkeypatch.setattr(telemetry_tab_mod, "get_satnogs_uploader", lambda: rec)
+    monkeypatch.setattr(telemetry_tab_mod, "decode_ax25", lambda raw: None)
+    _add_afsk_satellite(conn, 68795, "OrigamiSat-2", 1200)
+    tab = TelemetryTab(conn, _FakeRadioControl())
+    qtbot.addWidget(tab)
+    tab._combo_afsk_sat.setCurrentIndex(tab._combo_afsk_sat.findData(68795))
+    tab._baud_combo.setCurrentIndex(tab._baud_combo.findData(baud))
+    return tab, rec
+
+
+def test_non_ax25_frame_at_a_baud_the_satellite_does_not_use_is_dropped(
+    qtbot: QtBot, conn: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The 2026-12-15 OrigamiSat-2 case: two CRC-valid noise frames at 9600 were shown, logged
+    and sent to SatNOGS under the satellite."""
+    tab, rec = _noise_frame_tab(qtbot, conn, monkeypatch, "9600")
+    tab._on_ax25_frame(bytes(range(31)))
+    assert tab._table.rowCount() == 0
+    assert rec.calls == []
+    assert conn.execute("SELECT COUNT(*) FROM telemetry_log").fetchone()[0] == 0
+    assert tab._baud_mismatch_count == 1
+
+
+def test_non_ax25_frame_at_the_satellites_own_baud_is_still_logged(
+    qtbot: QtBot, conn: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tab, _rec = _noise_frame_tab(qtbot, conn, monkeypatch, "1200")
+    tab._on_ax25_frame(bytes(range(31)))
+    assert tab._table.rowCount() == 1
+    assert conn.execute("SELECT COUNT(*) FROM telemetry_log").fetchone()[0] == 1
+    assert tab._baud_mismatch_count == 0

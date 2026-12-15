@@ -82,6 +82,7 @@ from comms.telemetry.ascii_view import (
 )
 from comms.telemetry.baud_detect import (
     BAUD_CHOICES,
+    bauds_from_transmitters,
     detect_baud_from_satyaml,
     detect_baud_from_transmitter,
 )
@@ -503,6 +504,8 @@ class TelemetryTab(QWidget):
         # Times of gr-satellites packets rejected as noise whose frame has not arrived yet.
         self._gr_bogus_pending: deque[float] = deque()
         self._gr_bogus_count = 0
+        # Non-AX.25 frames dropped because the Baud setting contradicts the satellite's own baud.
+        self._baud_mismatch_count = 0
         # Owned by the tab so it dies with it (a bare QTimer.singleShot on a bound method
         # fired after the widget was gone and crashed later tests).
         self._gr_prune_timer = QTimer(self)
@@ -1587,6 +1590,12 @@ class TelemetryTab(QWidget):
         # own full text of the selected frame.
         self._rebuild_decode_tabs(self._selected_norad)
         self._log_tabs.setCurrentWidget(self._raw_page)
+        if is_afsk and self._combo_afsk_sat.count():
+            # The Baud combo may still hold the rate of a satellite picked in another mode
+            # (gr-satellites sets it from its satyaml): follow this mode's satellite.
+            data = self._combo_afsk_sat.currentData()
+            if isinstance(data, int):
+                self._sync_baud_to_satellite(data)
         if is_cw and self._combo_cw_sat.count():
             # Select the combo's satellite the way changing the combo would, so the
             # satellite list, Radio Control and the Decoded Fields tabs follow.
@@ -1608,6 +1617,7 @@ class TelemetryTab(QWidget):
         self._update_satnogs_link_enabled()
         if norad is not None:
             self._save_last_satellite("afsk", int(norad))
+            self._sync_baud_to_satellite(int(norad))
             self.satellite_selected.emit(int(norad), "afsk")
 
     def _on_gr_sat_changed(self, _index: int) -> None:
@@ -1774,6 +1784,38 @@ class TelemetryTab(QWidget):
         self._baud_combo.setCurrentIndex(idx)
         return True
 
+    def _satellite_bauds(self, norad: int | None) -> set[str]:
+        """The AX.25 bauds the DB lists for *norad*'s active transmitters (empty: unknown)."""
+        if norad is None or not hasattr(self._conn, "execute"):
+            return set()
+        try:
+            rows = self._conn.execute(
+                "SELECT description, baud FROM transmitters WHERE norad_cat_id = ? AND alive = 1",
+                (norad,),
+            ).fetchall()
+        except Exception:  # noqa: BLE001 - an unreadable DB must not break the tab
+            return set()
+        return bauds_from_transmitters({"description": r[0], "baud": r[1]} for r in rows)
+
+    def _sync_baud_to_satellite(self, norad: int) -> None:
+        """Set the Baud combo to *norad*'s baud when its transmitters agree on one.
+
+        Picking a satellite in this tab's own combo (or coming back to AX.25 mode) did not
+        touch the combo, so a rate left by another satellite stayed: OrigamiSat-2 (1200)
+        was decoded at 9600 and noise frames were logged and sent to SatNOGS.
+        A satellite with several rates (or none known) keeps the user's choice.
+        """
+        if self._current_mode() != _MODE_AFSK:
+            return
+        bauds = self._satellite_bauds(norad)
+        if len(bauds) == 1:
+            self._set_baud_combo(next(iter(bauds)))
+
+    def _baud_contradicts_satellite(self, norad: int | None) -> bool:
+        """True when the DB gives the satellite's baud(s) and the Baud combo is none of them."""
+        bauds = self._satellite_bauds(norad)
+        return bool(bauds) and self._current_modem() not in bauds
+
     def _on_transmitter_changed(self, xpdr: object) -> None:
         """Follow the selected transponder's baud, then restart AX.25 if it changed.
 
@@ -1808,6 +1850,7 @@ class TelemetryTab(QWidget):
     # ------------------------------------------------------------------ #
 
     def _on_start(self) -> None:
+        self._baud_mismatch_count = 0
         self._warned_time_unconfirmed = False
         self._warned_upload_failure = False
         mode = self._current_mode()
@@ -2778,6 +2821,7 @@ class TelemetryTab(QWidget):
         start = parse_start_time_from_filename(path.name)
         self._fast_time_known = start is not None
         self._fast_start = start or datetime.datetime.now(datetime.UTC)
+        self._baud_mismatch_count = 0
         job: Any
         if self._current_modem() == "1200":
             from comms.aprs.afsk_file_decoder import Afsk1200FileDecoder
@@ -2879,14 +2923,20 @@ class TelemetryTab(QWidget):
             else "  ⚠ " + _("No start time in the file name: not sent to SatNOGS.")
         )
         self._finish_fast_decode()
+        noise = min(self._baud_mismatch_count, frames)
+        if noise:
+            note += "  ⚠ " + _(
+                "{k} more frame(s) ignored as noise (not AX.25 at a rate this satellite does "
+                "not use): not shown, not logged, not sent to SatNOGS. Check the Baud setting."
+            ).format(k=noise)
         self._lbl_status.setText(
             _("Decoded {dur} s of recording in {el} s — {n} frame(s)").format(
-                dur=round(duration_s), el=round(elapsed_s, 1), n=frames
+                dur=round(duration_s), el=round(elapsed_s, 1), n=frames - noise
             )
             + note
         )
         self._lbl_status.setStyleSheet(
-            "color: #27ae60;" if self._fast_time_known else "color: #f39c12;"
+            "color: #27ae60;" if self._fast_time_known and not noise else "color: #f39c12;"
         )
 
     def _on_fast_failed(self, message: str) -> None:
@@ -3370,6 +3420,26 @@ class TelemetryTab(QWidget):
         the raw bytes).
         """
         norad = self._active_norad()
+        if self._baud_contradicts_satellite(norad):
+            # A frame that is not AX.25 at a baud the satellite does not use is noise that
+            # passed the CRC (1 in 65536 candidates): not shown, logged or sent to SatNOGS.
+            self._baud_mismatch_count += 1
+            logger.info(
+                "Dropped a non-AX.25 frame: Baud %s is not %s's rate (%s)",
+                self._current_modem(),
+                norad,
+                sorted(self._satellite_bauds(norad)),
+            )
+            self._set_error(
+                "⚠ "
+                + _(
+                    "Ignored %(n)d frame(s) that are not AX.25 at %(baud)s baud, a rate this "
+                    "satellite does not use (noise): not logged, not sent to SatNOGS. Check "
+                    "the Baud setting."
+                )
+                % {"n": self._baud_mismatch_count, "baud": self._current_modem()}
+            )
+            return
         name = ""
         if norad is not None and hasattr(self._conn, "execute"):
             row = self._conn.execute(
