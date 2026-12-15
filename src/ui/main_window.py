@@ -1579,7 +1579,7 @@ class MainWindow(QMainWindow):
             comm_menu.addAction(_("SSTV / SSDV"), self._on_open_sstv)
             comm_menu.addAction(_("Digital Voice"), self._on_open_digital_voice)
             comm_menu.addAction(_("METEOR / HRPT"), self._on_open_meteor)
-            comm_menu.addAction(_("Iridium"), self._on_open_iridium)
+            comm_menu.addAction(_("Iridium ACARS"), self._on_open_iridium)
 
         # Autotrack / Record
         # The non-native (Qt-drawn) menu bar is used on every platform now
@@ -3955,7 +3955,7 @@ class MainWindow(QMainWindow):
         """Open the Iridium tab (Communications > Iridium): wideband I/Q recording."""
         from ui.iridium_tab import IridiumTab
 
-        tab_label = _("Iridium")
+        tab_label = _("Iridium ACARS")
         for i in range(self._tab_widget.count()):
             if self._tab_widget.tabText(i) == tab_label:
                 self._tab_widget.setCurrentIndex(i)

@@ -9626,8 +9626,8 @@ msgstr "録音中: {sec:.0f} 秒   {size:.2f} GB   取りこぼし: {ov}"
 msgid "Saved: {path}   ({size:.2f} GB, overflows: {ov})"
 msgstr "保存しました: {path}   （{size:.2f} GB、取りこぼし: {ov}）"
 
-msgid "Iridium"
-msgstr "Iridium"
+msgid "Iridium ACARS"
+msgstr "Iridium ACARS"
 
 #: src/ui/telemetry_tab.py
 msgid ""
