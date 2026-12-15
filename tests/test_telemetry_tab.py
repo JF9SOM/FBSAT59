@@ -1131,6 +1131,29 @@ def test_old_cw_rows_are_not_loaded_as_ax25_frames(qtbot: QtBot, conn: sqlite3.C
     assert tab._load_saved_frames(68795) == 0
 
 
+def test_load_saved_scrolls_once_not_per_frame(
+    qtbot: QtBot, conn: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """scrollToBottom() per row made loading hundreds of saved frames freeze the window."""
+    from tests.test_telemetry_knacksat2 import BEACON  # noqa: PLC0415
+
+    monkeypatch.setattr(telemetry_tab_mod, "get_satnogs_uploader", lambda: _RecordingUploader())
+    tab = TelemetryTab(conn, _FakeRadioControl())
+    qtbot.addWidget(tab)
+    tab.set_satellite(67683, "KNACKSAT-2")
+    for second in range(5):
+        _log(conn, f"2026-10-01T07:22:{second:02d}+00:00", 67683, "HS0K", BEACON.hex())
+    scrolls: list[str] = []
+    monkeypatch.setattr(tab._table, "scrollToBottom", lambda: scrolls.append("raw"))
+    monkeypatch.setattr(tab._ascii_table, "scrollToBottom", lambda: scrolls.append("ascii"))
+
+    tab._on_load_saved()
+
+    assert tab._table.rowCount() == 5
+    assert scrolls == ["raw", "ascii"]
+    assert tab._autoscroll  # live frames scroll again
+
+
 def test_load_saved_cw_frames_in_cw_mode(qtbot: QtBot, conn: sqlite3.Connection) -> None:
     from comms.telemetry.cw_frames import fields_from_saved, load_cw_frames  # noqa: PLC0415
 

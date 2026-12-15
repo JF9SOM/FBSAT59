@@ -27,6 +27,7 @@ import re
 import sqlite3
 import time
 from collections import deque
+from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -873,6 +874,7 @@ class TelemetryTab(QWidget):
         # shortly after a page switch as a backstop. A long table is measured after a short
         # pause instead, so dragging the window edge stays smooth.
         self._row_fits = {"raw": 0, "ascii": 0}  # how often each table's rows were measured
+        self._autoscroll = True  # off while many rows are added (_scroll_once)
         self._fit_rows_timer = QTimer(self)
         self._fit_rows_timer.setSingleShot(True)
         self._fit_rows_timer.setInterval(30)
@@ -3561,7 +3563,8 @@ class TelemetryTab(QWidget):
             if column == 0 and gr_text is not None:
                 item.setData(_GR_TEXT_ROLE, gr_text)
             self._table.setItem(row, column, item)
-        self._table.scrollToBottom()
+        if self._autoscroll:
+            self._table.scrollToBottom()
         if ascii_text is None:
             raw = ax25_row.raw if ax25_row is not None and ax25_row.raw else None
             summary = summary_text(decoded) or self._binary_summary(
@@ -3572,6 +3575,21 @@ class TelemetryTab(QWidget):
         if not dim:
             self._frame_count += 1
             self._lbl_count.setText(_("Frames: ") + str(self._frame_count) + _(" received"))
+
+    @contextlib.contextmanager
+    def _scroll_once(self) -> Iterator[None]:
+        """Add many rows, then scroll to the newest once.
+
+        scrollToBottom() measures the rows again, so calling it for every added row makes a
+        bulk load quadratic: 900 saved frames froze the window for more than a minute.
+        """
+        self._autoscroll = False
+        try:
+            yield
+        finally:
+            self._autoscroll = True
+            self._table.scrollToBottom()
+            self._ascii_table.scrollToBottom()
 
     _SYNC_FIT_ROWS = 300  # up to this many rows are re-measured at once (about 10 ms)
 
@@ -3628,7 +3646,8 @@ class TelemetryTab(QWidget):
             if dim:
                 item.setData(_DIM_ROLE, True)
             self._ascii_table.setItem(row, column, item)
-        self._ascii_table.scrollToBottom()
+        if self._autoscroll:
+            self._ascii_table.scrollToBottom()
 
     def _copy_ascii_rows(self) -> None:
         """Copy the selected "ASCII View" rows as log lines (``[0 time UTC] SRC>DEST:...``).
@@ -4123,13 +4142,14 @@ class TelemetryTab(QWidget):
             self._set_error(_("Select a satellite first."))
             return
         mode = self._current_mode()
-        n = self._load_saved_frames(
-            norad,
-            cw=mode == _MODE_CW,
-            gr=mode == _MODE_GR,
-            hades=mode == _MODE_HADES,
-            lora=mode == _MODE_LORA,
-        )
+        with self._scroll_once():
+            n = self._load_saved_frames(
+                norad,
+                cw=mode == _MODE_CW,
+                gr=mode == _MODE_GR,
+                hades=mode == _MODE_HADES,
+                lora=mode == _MODE_LORA,
+            )
         self._lbl_status.setText(_("Loaded {n} saved frame(s)").format(n=n))
         self._lbl_status.setStyleSheet("color: #27ae60;" if n else "color: #aaa;")
 
