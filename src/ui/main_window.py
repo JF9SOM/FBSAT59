@@ -1579,6 +1579,7 @@ class MainWindow(QMainWindow):
             comm_menu.addAction(_("SSTV / SSDV"), self._on_open_sstv)
             comm_menu.addAction(_("Digital Voice"), self._on_open_digital_voice)
             comm_menu.addAction(_("METEOR / HRPT"), self._on_open_meteor)
+            comm_menu.addAction(_("Iridium"), self._on_open_iridium)
 
         # Autotrack / Record
         # The non-native (Qt-drawn) menu bar is used on every platform now
@@ -3949,6 +3950,26 @@ class MainWindow(QMainWindow):
                 self._on_meteor_satellite_requested(
                     int(default["norad"]), int(default["xpdr_freq"])
                 )
+
+    def _on_open_iridium(self) -> None:
+        """Open the Iridium tab (Communications > Iridium): wideband I/Q recording."""
+        from ui.iridium_tab import IridiumTab
+
+        tab_label = _("Iridium")
+        for i in range(self._tab_widget.count()):
+            if self._tab_widget.tabText(i) == tab_label:
+                self._tab_widget.setCurrentIndex(i)
+                return
+        sdr_control_tab = self._tab_widget.widget(self._sdr_control_tab_idx)
+        tab = IridiumTab(
+            sdr_control_tab=sdr_control_tab,
+            sdr_widget=self._sdr_control,
+            parent=self,
+        )
+        self._comms_tab_keys[tab] = "iridium"
+        idx = self._tab_widget.addTab(tab, tab_label)
+        self._add_tab_close_button(tab)
+        self._tab_widget.setCurrentIndex(idx)
 
     def _on_meteor_transponder_selected(self, norad: int, downlink_hz: int) -> None:
         """Radio Control selected a METEOR LRPT/HRPT transponder — open/sync METEOR tab."""
