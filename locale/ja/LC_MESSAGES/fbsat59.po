@@ -9587,48 +9587,6 @@ msgstr ""
 "この録音に新しい画像パケットはありません — 表示中の画像は以前に保存した"
 "パケットから組み立て直したものです。"
 
-msgid "Center:"
-msgstr "中心周波数:"
-
-msgid "Sample rate:"
-msgstr "サンプルレート:"
-
-msgid "RF gain:"
-msgstr "RF ゲイン:"
-
-msgid "Length:"
-msgstr "録音時間:"
-
-msgid "Bias-T (powers an external LNA)"
-msgstr "Bias-T（外付け LNA に給電）"
-
-msgid "Ready."
-msgstr "準備完了。"
-
-msgid "The recording holds every signal in the band, including traffic that is not public. Keep the file on this computer and do not share it."
-msgstr "録音には、非公開の通信を含め、帯域内のすべての信号が入っています。ファイルはこのコンピューターの中だけで扱い、共有しないでください。"
-
-msgid "⚠  {label}: wideband recording needs a HackRF."
-msgstr "⚠  {label}: 広帯域録音には HackRF が必要です。"
-
-msgid "SDR: {label}"
-msgstr "SDR: {label}"
-
-msgid "File size: about {size:.1f} GB   (free disk space: {free:.0f} GB)"
-msgstr "ファイルサイズ: 約 {size:.1f} GB   （ディスクの空き: {free:.0f} GB）"
-
-msgid "Select a HackRF in Radio > Rig Settings > SDR Settings."
-msgstr "Radio > Rig Settings > SDR Settings で HackRF を選択してください。"
-
-msgid "Recording: {sec:.0f} s   {size:.2f} GB   overflows: {ov}"
-msgstr "録音中: {sec:.0f} 秒   {size:.2f} GB   取りこぼし: {ov}"
-
-msgid "Saved: {path}   ({size:.2f} GB, overflows: {ov})"
-msgstr "保存しました: {path}   （{size:.2f} GB、取りこぼし: {ov}）"
-
-msgid "Iridium ACARS"
-msgstr "Iridium ACARS"
-
 #: src/ui/telemetry_tab.py
 msgid ""
 "Ignored %(n)d frame(s) that are not AX.25 at %(baud)s baud, a rate this "

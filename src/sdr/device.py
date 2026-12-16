@@ -673,13 +673,9 @@ class HackRfDirectDevice:
         self._serial = serial  # empty string → open first available device
         self._lib = lib
         self._handle: ctypes.c_void_p | None = None
-        # Holds complex64 chunks normally, or raw int8 byte strings in raw mode.
-        self._sample_queue: queue.SimpleQueue[Any] = queue.SimpleQueue()
+        self._sample_queue: queue.SimpleQueue[np.ndarray] = queue.SimpleQueue()
         self._sample_buf = np.zeros(0, dtype=np.complex64)  # leftover from last chunk
         self._cb_func: Any = None  # MUST keep reference — GC would crash libhackrf
-        # Raw mode: the RX callback queues the interleaved int8 I/Q bytes
-        # untouched (no float conversion), for wideband recording (read_raw()).
-        self._raw_mode: bool = False
         self._setup_cfuncs()
 
     def _setup_cfuncs(self) -> None:
@@ -824,9 +820,6 @@ class HackRfDirectDevice:
                 if n_bytes > 0 and t.buffer:
                     buf_ptr = ctypes.cast(t.buffer, ctypes.POINTER(ctypes.c_uint8))
                     raw = bytes(buf_ptr[:n_bytes])
-                    if self._raw_mode:
-                        self._sample_queue.put(raw)
-                        return 0
                     # HackRF delivers signed int8 I/Q; normalise to [-1, +1].
                     arr = np.frombuffer(raw, dtype=np.int8).astype(np.float32)
                     arr /= 128.0
@@ -852,7 +845,6 @@ class HackRfDirectDevice:
             if ret != 0:
                 logger.warning("[HackRF direct] hackrf_stop_rx() = %d", ret)
         self._cb_func = None
-        self._raw_mode = False
         return 0
 
     def closeStream(self, stream: object) -> int:
@@ -899,14 +891,6 @@ class HackRfDirectDevice:
         buf_cf32[:n] = chunk[:n]
         self._sample_buf = chunk[n:] if len(chunk) > n else np.zeros(0, dtype=np.complex64)
         return _SrResult(n)
-
-    def read_raw(self, timeout_s: float = 0.05) -> bytes | None:
-        """Return the next raw interleaved int8 I/Q chunk (raw mode), or None on timeout."""
-        try:
-            chunk = self._sample_queue.get(timeout=timeout_s)
-        except queue.Empty:
-            return None
-        return chunk if isinstance(chunk, bytes) else None
 
     def getSampleRateRange(self, direction: int, channel: int) -> list[_RangeResult]:
         return [_RangeResult(2e6, 20e6)]  # HackRF One: 2 MHz – 20 MHz
@@ -1816,56 +1800,6 @@ class SdrDevice:
                 logger.exception("Failed to start SDR stream")
                 self._stream = None
                 return False
-
-    def start_raw_stream(self) -> bool:
-        """Activate an RX stream that delivers raw interleaved int8 I/Q (CS8).
-
-        HackRF's native sample format, passed through without any float
-        conversion, so a 10 Msps wideband capture (Iridium) stays cheap.  Read
-        it with read_raw().  Use only with a HackRF; other devices may not
-        offer CS8.
-        """
-        import SoapySDR
-
-        with self._lock:
-            if self._dev is None:
-                return False
-            if self._stream is not None:
-                return True
-            try:
-                if isinstance(self._dev, HackRfDirectDevice):
-                    self._dev._raw_mode = True
-                    self._stream = self._dev.setupStream(SoapySDR.SOAPY_SDR_RX, "CS8")
-                else:
-                    self._stream = self._dev.setupStream(
-                        SoapySDR.SOAPY_SDR_RX, SoapySDR.SOAPY_SDR_CS8
-                    )
-                self._dev.activateStream(self._stream)
-                return True
-            except Exception:
-                logger.exception("Failed to start raw SDR stream")
-                self._stream = None
-                return False
-
-    def read_raw(self, num_samples: int = 262144) -> bytes | None:
-        """Read up to num_samples raw int8 I/Q pairs (2 bytes each); None on timeout/error.
-
-        A SOAPY_SDR_OVERFLOW result increments overflow_count (samples were dropped).
-        """
-        if self._stream is None or self._dev is None:
-            return None
-        if isinstance(self._dev, HackRfDirectDevice):
-            return self._dev.read_raw(0.05)
-        buf = np.zeros(2 * num_samples, dtype=np.int8)
-        try:
-            sr = self._dev.readStream(self._stream, [buf], num_samples, timeoutUs=50_000)
-        except Exception:
-            return None
-        if sr.ret < 0:
-            if sr.ret == _SOAPY_SDR_OVERFLOW:
-                self._overflow_count += 1
-            return None
-        return bytes(buf[: 2 * sr.ret].tobytes())
 
     def stop_stream(self) -> None:
         """Deactivate and close the RX stream."""
