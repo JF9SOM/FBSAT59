@@ -425,3 +425,33 @@ def test_demodulate_retries_from_shifted_starts_only_after_a_valid_header(
     )
     assert lora_phy._demodulate(np.zeros(1), _retry_params(), 1000) is None
     assert seen == [1000]  # no valid header: no retries
+
+
+# Public TinyGS packets of Polytech Universe-4, 2026-12-16 (bytes next to the parsed values).
+_PU4_BEACONS = {
+    "00027ec03e8f9563226bf6040200eedc00a8ff009badf803efdc0000631fb500024007000000"
+    "0f0000000010121207060900000000000000 00f3228302531f3fff550f5e": {
+        "uptime": 56559, "v_bus": 8035, "i_bus": 181, "bat_charge": 94, "bat_v": 8019,
+        "bat_i": -193, "cell_v": 3925, "psu_temp": 16, "bat_temp_min": 18,
+        "bat_temp_max": 18, "solar1_i": 0, "solar2_i": 15, "solar3_i": 0,
+        "sat_rssi": -88, "sat_rx_uptime": 56558, "resets": 2,
+    },
+    "00027ec03e20f569226b160502004ee300a1ff00efb3f80343e30000cd1fb4000240070003 00"
+    "22013a00001711120806090000000000000000f548844cad1f15027a0f5f": {
+        "uptime": 58179, "v_bus": 8141, "i_bus": 180, "bat_charge": 95, "bat_v": 8109,
+        "bat_i": 533, "cell_v": 3962, "psu_temp": 23, "bat_temp_min": 17,
+        "bat_temp_max": 18, "solar1_i": 3, "solar2_i": 290, "solar3_i": 58,
+        "sat_rssi": -95, "sat_rx_uptime": 58190, "resets": 2,
+    },
+}  # fmt: skip
+
+
+def test_universe4_status_beacon_matches_tinygs_values() -> None:
+    norad = lora_fields.POLYTECH_UNIVERSE_4
+    assert norad in lora_fields.DECODED_NORADS
+    for hex_text, expected in _PU4_BEACONS.items():
+        frame = lora_fields.telemetry_frame(bytes.fromhex(hex_text.replace(" ", "")), norad)
+        assert frame is not None and frame.callsign == "RS71S"
+        got = {f.name: f.raw_value for f in frame.fields if f.name in expected}
+        assert got == expected
+    assert lora_fields.telemetry_frame(bytes(68), norad) is None

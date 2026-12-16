@@ -2303,3 +2303,16 @@ more list evaluations alone changed nothing.
 attempt read a valid header but no packet checked out. Result on the same recording: 12 of 13 start
 offsets and 8 of 8 chunk alignments. The retry costs time only for such packets. The shifts were chosen
 from this one packet, so treat them as a measured improvement for marginal packets, not a guarantee.
+
+## LoRa: Polytech Universe-4 status beacon (2026-12-16)
+
+68 bytes, the same header as Universe-3 (`00 02 7e c0 3e`) but another layout. Read from public
+TinyGS packet pages (raw bytes next to the parsed values). Offsets (little endian): 6 u32 satellite
+clock, 10 u16 packet number, 12 reset count, 14 u24 uptime at the last reception, 17 s16 RSSI,
+24 u32 uptime, 28 u16 bus mV, 30 u16 bus mA, 36/38/40 u16 solar currents (mA), 43/44/45 s8
+temperatures (power board, battery min, max), 61 u16 battery mV, 63 s16 battery mA, 65 u16 cell
+mV, 67 battery charge (%). Bytes 20, 32-35, 46-48 and 57-60 are not identified and not shown.
+Test vectors are in `tests/test_lora.py`. Not yet checked on a reception of our own.
+
+Universe-4 transmits on **437.785 MHz** (SF8, CR 4/6, BW 62.5 kHz); SatNOGS lists 435.250 MHz, so
+a recording tuned there has no beacon.

@@ -9605,3 +9605,12 @@ msgstr ""
 "さらに{k}件のフレームを雑音（この衛星が使わない速度で、AX.25ではない）として"
 "無視しました：表示せず、ログにも記録せず、SatNOGSにも送信しません。Baudの設定"
 "を確認してください。"
+
+msgid "Battery voltage"
+msgstr "電池電圧"
+
+msgid "Battery current"
+msgstr "電池電流"
+
+msgid "Cell voltage"
+msgstr "セル電圧"
