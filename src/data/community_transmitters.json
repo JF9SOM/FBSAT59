@@ -230,5 +230,21 @@
     "baud": null,
     "ctcss_tone": null,
     "notes": "CW telemetry beacon seen in the 2026-11-10 IQ recording at about +1.2 kHz from the 436.160 MHz 9k6 downlink centre (Doppler-corrected recording; absolute frequency not measured). About 13 WPM, text like 'RS92S2 VB82 IB2 IS0 TBP19 ID3 TMP22 TSP19 QS0'. Not in SATNOGS; no published specification."
+  },
+  {
+    "uuid": "community-polytech-universe4-lora-437785",
+    "norad_cat_id": 61747,
+    "satellite_name": "Polytech Universe-4",
+    "description": "LoRa 62.5k SF8 status beacon (437.785 MHz) - community",
+    "type": "Beacon",
+    "uplink_low": null,
+    "uplink_high": null,
+    "downlink_low": 437785000,
+    "downlink_high": null,
+    "mode": "LoRa",
+    "invert": false,
+    "baud": 62500,
+    "ctcss_tone": null,
+    "notes": "Status beacon (68 bytes, SF8, CR 4/6, BW 62.5 kHz) as received by TinyGS stations on 2026-12-16. SATNOGS lists 435.250 MHz, where this beacon was not seen. Not yet received by us."
   }
 ]

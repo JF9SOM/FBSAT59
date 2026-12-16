@@ -2314,5 +2314,6 @@ temperatures (power board, battery min, max), 61 u16 battery mV, 63 s16 battery 
 mV, 67 battery charge (%). Bytes 20, 32-35, 46-48 and 57-60 are not identified and not shown.
 Test vectors are in `tests/test_lora.py`. Not yet checked on a reception of our own.
 
-Universe-4 transmits on **437.785 MHz** (SF8, CR 4/6, BW 62.5 kHz); SatNOGS lists 435.250 MHz, so
+Universe-4 sends the beacon on **437.785 MHz** (SF8, CR 4/6, BW 62.5 kHz; added as a community
+transmitter); SatNOGS lists 435.250 MHz, so
 a recording tuned there has no beacon.
