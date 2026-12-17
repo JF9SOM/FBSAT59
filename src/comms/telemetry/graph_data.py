@@ -51,7 +51,7 @@ CATEGORY_ORDER: tuple[str, ...] = (
 # The order matters: a name is put in the first group whose pattern it matches.  Counters are
 # tested right after temperature, so that "psu_uptime" is a counter and not a "psu_" power field.
 _CATEGORY_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
-    (CAT_TEMPERATURE, re.compile(r"temp|therm", re.I)),
+    (CAT_TEMPERATURE, re.compile(r"temp|therm|(^|_)t\d$", re.I)),
     (
         CAT_COUNTER,
         re.compile(
@@ -64,7 +64,7 @@ _CATEGORY_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
         CAT_POWER,
         re.compile(
             r"batt|vbat|(^|_)bat(_|$)|volt|(^|_)vol$|(^|_)cur(r|$|_)|current|power|pwr|solar|"
-            r"(^|_)sap|panel|(^|_)eps|(^|_)psu|charge|watt|(^|_)ch\d",
+            r"(^|_)sap|panel|(^|_)eps|(^|_)psu|charge|watt|(^|_)ch\d|(^|_)ps_[ui]",
             re.I,
         ),
     ),
@@ -78,9 +78,9 @@ _CATEGORY_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
 
 # Names that make a field a good first choice: the battery, in volts and in degrees.
 _DEFAULT_PATTERNS: tuple[re.Pattern[str], ...] = (
-    re.compile(r"batt?(ery)?_?(volt|vol|v$)|vbat|(^|_)battery$|bat_charge|bus_vol", re.I),
-    re.compile(r"batt?(ery)?.*temp|temp.*batt?(ery)?|temp_bat", re.I),
-    re.compile(r"batt?(ery)?_?cur|(^|_)bat_(in|out)|bus_cur|cur_in|cur_out", re.I),
+    re.compile(r"batt?(ery)?_?(volt|vol|v$)|vbat|(^|_)battery$|bat_charge|bus_vol|ps_uab", re.I),
+    re.compile(r"batt?(ery)?.*temp|temp.*batt?(ery)?|temp_bat|ps_t1$", re.I),
+    re.compile(r"batt?(ery)?_?cur|(^|_)bat_(in|out)|bus_cur|cur_in|cur_out|ps_iab", re.I),
 )
 MAX_DEFAULT_ITEMS = 4
 MIN_DEFAULT_ITEMS = 3
@@ -100,11 +100,13 @@ _PHYSICAL_UNITS = frozenset(
         "mAh",
         "Ah",
         "°C",
+        "℃",
         "C",
         "K",
         "%",
         "s",
         "ms",
+        "bps",
         "Hz",
         "kHz",
         "MHz",
@@ -277,6 +279,10 @@ def _decode_saved_frame(
         frame = decode_ax25(data)
         if frame is not None:
             candidates.append((frame.src, frame.payload, frame))
+        elif (headless := _strip_ax25_header(data)) is not None:
+            # not a UI frame (e.g. UmKA-1's control byte is 0x00): decode_ax25() refuses it,
+            # but the telemetry follows the same address / control / PID header
+            candidates.append(headless)
         candidates.append(("", data, None))
         for callsign, payload, ax25 in candidates:
             result = decode_telemetry(callsign, payload, norad, ax25=ax25)
@@ -288,6 +294,28 @@ def _decode_saved_frame(
     except Exception:  # a frame a decoder chokes on is skipped, never fatal to the page
         return []
     return []
+
+
+def _strip_ax25_header(data: bytes) -> tuple[str, bytes, object] | None:
+    """Split an AX.25 frame of any control type into ``(source callsign, info, None)``.
+
+    Walks the address fields up to the one with the end bit, skips control and PID.
+    Returns None if the bytes do not look like a header.
+    """
+    pos = 0
+    count = 0
+    while pos + 7 <= len(data) and count < 10:
+        last = bool(data[pos + 6] & 0x01)
+        pos += 7
+        count += 1
+        if last:
+            break
+    else:
+        return None
+    if count < 2 or pos + 2 > len(data):
+        return None
+    src = "".join(chr(b >> 1) for b in data[7:13]).strip()
+    return src, data[pos + 2 :], None
 
 
 def plottable(series: dict[str, FieldSeries]) -> dict[str, FieldSeries]:

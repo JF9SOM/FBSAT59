@@ -213,3 +213,31 @@ def test_hades_frames_are_decoded_again_from_their_bytes() -> None:
 def test_an_undecodable_raw_frame_adds_nothing() -> None:
     conn = _raw_conn("gr", 57172, [("2026-11-01T00:00:00+00:00", "zz", {"text": "x"})])
     assert load_series(conn, 57172) == {}
+
+
+# A real UmKA-1 frame (2026-10-12 pass): AX.25 header with control 0x00 (not a UI frame), then
+# the Sputnix records.
+_UMKA1_FRAME = bytes.fromhex(
+    "a46688888c4060a4a66860a6406300f0"
+    "46420200010019000504ff6d2113250e22cccc6a7a2d0000802500002c002c1f0021de04"
+    "0001002e00070004000400000000000000dbff000024000000000038021f02fa013f0200"
+    "200000201f852d0000622a955aea04"
+)
+
+
+def test_a_non_ui_ax25_frame_is_decoded_again_without_its_header() -> None:
+    other = bytearray(_UMKA1_FRAME)
+    other[16 + 8] = 9  # uhf_t_amp differs, so the field varies
+    conn = _raw_conn(
+        "gr",
+        57172,
+        [
+            ("2026-11-01T00:00:00+00:00", _UMKA1_FRAME.hex(), {"text": "x"}),
+            ("2026-11-01T00:01:00+00:00", bytes(other).hex(), {"text": "x"}),
+        ],
+    )
+    series = plottable(load_series(conn, 57172))
+    assert "uhf_t_amp" in series  # unit "℃" is a measurement, not a state
+    assert len(series["uhf_t_amp"].points) == 2
+    assert classify_field("ps_t1") == CAT_TEMPERATURE
+    assert classify_field("ps_uab") == CAT_POWER
