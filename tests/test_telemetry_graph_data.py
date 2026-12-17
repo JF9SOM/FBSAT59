@@ -274,3 +274,31 @@ def test_sakhacube_cholbon_records_are_decoded_with_the_ksy_layout() -> None:
     by_name = {f.name: f for f in tf.fields}
     assert by_name["sbc_hv_temp"].scaled_value == pytest.approx(-2.9)
     assert by_name["sbc_counts"].raw_value == 30  # a 24-bit counter
+
+
+def test_frames_logged_under_a_provisional_number_join_the_satellites_graph() -> None:
+    from comms.telemetry.graph_data import related_norads
+
+    conn = _conn(
+        [
+            ("2026-11-01T00:00:00+00:00", {"batt_v": {"value": 3.7, "unit": "V"}}),
+            ("2026-11-02T00:00:00+00:00", {"batt_v": {"value": 3.8, "unit": "V"}}),
+        ],
+        norad=98205,
+    )
+    conn.execute(
+        "CREATE TABLE satellites (norad_cat_id INTEGER, satnogs_source_id INTEGER,"
+        " former_norad_id INTEGER)"
+    )
+    conn.execute("INSERT INTO satellites VALUES (98205, NULL, NULL)")
+    conn.execute("INSERT INTO satellites VALUES (101101, 98205, NULL)")
+    conn.execute(
+        "INSERT INTO telemetry_log (received_at, norad_cat_id, callsign, raw_hex, parsed_json)"
+        " VALUES ('2026-11-03T00:00:00+00:00', 101101, 'X', '00', ?)",
+        (json.dumps({"batt_v": {"value": 3.9, "unit": "V"}}),),
+    )
+    assert related_norads(conn, 101101) == [101101, 98205]
+    assert related_norads(conn, 98205) == [98205, 101101]
+    assert related_norads(conn, 12345) == [12345]
+    series = load_series(conn, related_norads(conn, 101101))
+    assert len(series["batt_v"].points) == 3

@@ -183,8 +183,35 @@ def _parse_time(text: str) -> float | None:
     return moment.timestamp()
 
 
+def related_norads(conn: sqlite3.Connection | object, norad: int) -> list[int]:
+    """*norad* and the other catalogue numbers of the same satellite, *norad* first.
+
+    A satellite that first had a provisional or old number (``satnogs_source_id``,
+    ``former_norad_id``) keeps its older frames under that number in ``telemetry_log``.
+    """
+    found: list[int] = [norad]
+    if not hasattr(conn, "execute"):
+        return found
+    try:
+        for _ in range(2):  # a second pass reaches the numbers that point at a found one
+            marks = ",".join("?" * len(found))
+            rows = conn.execute(
+                "SELECT norad_cat_id, satnogs_source_id, former_norad_id FROM satellites "
+                f"WHERE norad_cat_id IN ({marks}) OR satnogs_source_id IN ({marks}) "
+                f"OR former_norad_id IN ({marks})",
+                (*found, *found, *found),
+            ).fetchall()
+            for row in rows:
+                for value in row:
+                    if isinstance(value, int) and value not in found:
+                        found.append(value)
+    except sqlite3.Error:
+        return found
+    return found
+
+
 def load_series(
-    conn: sqlite3.Connection | object, norad: int, since: float | None = None
+    conn: sqlite3.Connection | object, norad: int | list[int], since: float | None = None
 ) -> dict[str, FieldSeries]:
     """Read every numeric field of the frames logged for *norad* as one series per field name.
 
@@ -195,15 +222,17 @@ def load_series(
     series: dict[str, FieldSeries] = {}
     if not hasattr(conn, "execute"):
         return series
+    norads = [norad] if isinstance(norad, int) else list(norad)
     try:
         rows = conn.execute(
-            "SELECT received_at, parsed_json, kind, raw_hex, frame_hex FROM telemetry_log "
-            "WHERE norad_cat_id = ? ORDER BY received_at, id",
-            (norad,),
+            "SELECT received_at, parsed_json, kind, raw_hex, frame_hex, norad_cat_id "
+            "FROM telemetry_log "
+            f"WHERE norad_cat_id IN ({','.join('?' * len(norads))}) ORDER BY received_at, id",
+            tuple(norads),
         ).fetchall()
     except sqlite3.Error:
         return series
-    for received_at, parsed, kind, raw_hex, frame_hex in rows:
+    for received_at, parsed, kind, raw_hex, frame_hex, row_norad in rows:
         when = _parse_time(str(received_at))
         if when is None or (since is not None and when < since):
             continue
@@ -223,7 +252,7 @@ def load_series(
             unit = entry.get("unit")
             entries.append((name, float(value), unit if isinstance(unit, str) else ""))
         if not entries and kind in ("gr", "hades", "lora") and not data.get("repaired"):
-            entries = _decode_saved_frame(norad, str(kind), raw_hex, frame_hex)
+            entries = _decode_saved_frame(int(row_norad), str(kind), raw_hex, frame_hex)
         for name, scaled, unit in entries:
             item = series.get(name)
             if item is None:

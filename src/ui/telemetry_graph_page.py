@@ -41,6 +41,7 @@ from comms.telemetry.graph_data import (
     grouped,
     load_series,
     plottable,
+    related_norads,
 )
 from i18n import _
 
@@ -142,7 +143,7 @@ class TelemetryGraphPage(QWidget):
         self._checked = set()
         if self._norad is not None:
             since = self._since()
-            self._series = plottable(load_series(self._conn, self._norad, since))
+            self._series = plottable(load_series(self._conn, self._numbers(), since))
         self._last_id = self._max_id()
         self._checked = self._load_checked()
         self._rebuild_tree()
@@ -227,12 +228,19 @@ class TelemetryGraphPage(QWidget):
         days = int(self._period.currentData() or 0)
         return time.time() - days * 86400 if days else None
 
+    def _numbers(self) -> list[int]:
+        """The catalogue numbers whose frames belong to the selected satellite."""
+        return related_norads(self._conn, self._norad) if self._norad is not None else []
+
     def _max_id(self) -> int:
         if self._norad is None or not hasattr(self._conn, "execute"):
             return -1
+        numbers = self._numbers()
         try:
             row = self._conn.execute(
-                "SELECT MAX(id) FROM telemetry_log WHERE norad_cat_id = ?", (self._norad,)
+                "SELECT MAX(id) FROM telemetry_log WHERE norad_cat_id IN "
+                f"({','.join('?' * len(numbers))})",
+                tuple(numbers),
             ).fetchone()
         except Exception:  # noqa: BLE001 - the log may not exist yet
             return -1
