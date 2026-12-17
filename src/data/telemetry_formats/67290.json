@@ -1,0 +1,785 @@
+{
+  "norad": 67290,
+  "name": "SAKHACUBE-CHOLBON",
+  "callsign": "RS18S",
+  "modulation": "GFSK9k6",
+  "ax25_pid": "0xF0",
+  "reference": "https://gitlab.com/librespacefoundation/satnogs/satnogs-decoders/-/blob/master/ksy/sakhacubecholbon.ksy",
+  "document": "SatNOGS decoders \"sakhacubecholbon.ksy\" (Kaitai Struct), Sputnix Unified Protocol records (u16 type, u16 sender, u16 receiver, u16 length). Implemented: 0x1C1C and 0x1C1D payload supervisor beacons and 0x1033 gamma spectrometer, whose lengths (64, 60, 149 bytes) match the frames received 2026-11-26..29. Record 0x102D is received but not in the ksy. Field names are prefixed (main_, alt_, sbc_) because they must be unique across records. Types 0x0876 (attitude), 0x0847, 0x0881, 0x0849, 0x084A and the UHF/PS records of senders 2 and 4 are in the ksy but not implemented (never received).",
+  "records": {
+    "types": {
+      "1C1C": {
+        "id": "pl_main_beacon",
+        "label": "Payload supervisor main beacon (0x1C1C)",
+        "fields": [
+          {
+            "name": "main_timestamp",
+            "offset": 0,
+            "length": 4,
+            "type": "unix_time_le",
+            "label": "Supervisor time, Unix seconds"
+          },
+          {
+            "name": "main_last_gs_contact",
+            "offset": 4,
+            "length": 4,
+            "type": "unix_time_le",
+            "label": "Time of the last ground station command, Unix seconds, 0 if none"
+          },
+          {
+            "name": "main_status_flags",
+            "offset": 8,
+            "length": 1,
+            "type": "uint8",
+            "label": "status_flags"
+          },
+          {
+            "name": "main_nodes_present",
+            "offset": 9,
+            "length": 1,
+            "type": "uint8",
+            "label": "Bit mask of the MCU cluster nodes present on the bus"
+          },
+          {
+            "name": "main_muxpos",
+            "offset": 10,
+            "length": 1,
+            "type": "uint8",
+            "label": "Node UART multiplexer position"
+          },
+          {
+            "name": "main_node_pwr_status",
+            "offset": 11,
+            "length": 1,
+            "type": "uint8",
+            "label": "Bit mask of powered nodes"
+          },
+          {
+            "name": "main_node_rst_status",
+            "offset": 12,
+            "length": 1,
+            "type": "uint8",
+            "label": "Bit mask of nodes held in reset"
+          },
+          {
+            "name": "main_cluster_tx_bytes",
+            "offset": 13,
+            "length": 4,
+            "type": "uint32_le",
+            "label": "Bytes sent on the node UART since boot"
+          },
+          {
+            "name": "main_cluster_rx_bytes",
+            "offset": 17,
+            "length": 4,
+            "type": "uint32_le",
+            "label": "Bytes received on the node UART since boot"
+          },
+          {
+            "name": "main_sbc_last_reply",
+            "offset": 21,
+            "length": 4,
+            "type": "unix_time_le",
+            "label": "Time of the last spectrometer reply, Unix seconds, 0 if none"
+          },
+          {
+            "name": "main_log_sequence",
+            "offset": 25,
+            "length": 4,
+            "type": "uint32_le",
+            "label": "Sequence number of the last entry written to the flash log"
+          },
+          {
+            "name": "main_active_schedules",
+            "offset": 29,
+            "length": 1,
+            "type": "uint8",
+            "label": "active_schedules"
+          },
+          {
+            "name": "main_scheduler_queue_len",
+            "offset": 30,
+            "length": 1,
+            "type": "uint8",
+            "label": "scheduler_queue_len"
+          },
+          {
+            "name": "main_bus_current",
+            "offset": 31,
+            "length": 2,
+            "type": "uint16_le",
+            "label": "Supervisor bus current (mA)",
+            "unit": "mA"
+          },
+          {
+            "name": "main_bus_current_max",
+            "offset": 33,
+            "length": 2,
+            "type": "uint16_le",
+            "label": "Peak bus current since the previous beacon (mA)",
+            "unit": "mA"
+          },
+          {
+            "name": "main_adcs_rate_x",
+            "offset": 35,
+            "length": 4,
+            "type": "float32_le",
+            "label": "Angular rate from the ADCS (deg/s)",
+            "unit": "°/s"
+          },
+          {
+            "name": "main_adcs_rate_y",
+            "offset": 39,
+            "length": 4,
+            "type": "float32_le",
+            "label": "Angular rate from the ADCS (deg/s)",
+            "unit": "°/s"
+          },
+          {
+            "name": "main_adcs_rate_z",
+            "offset": 43,
+            "length": 4,
+            "type": "float32_le",
+            "label": "Angular rate from the ADCS (deg/s)",
+            "unit": "°/s"
+          },
+          {
+            "name": "main_adcs_mag_x",
+            "offset": 47,
+            "length": 4,
+            "type": "float32_le",
+            "label": "Magnetic field from the ADCS (nT)",
+            "unit": "nT"
+          },
+          {
+            "name": "main_adcs_mag_y",
+            "offset": 51,
+            "length": 4,
+            "type": "float32_le",
+            "label": "Magnetic field from the ADCS (nT)",
+            "unit": "nT"
+          },
+          {
+            "name": "main_adcs_mag_z",
+            "offset": 55,
+            "length": 4,
+            "type": "float32_le",
+            "label": "Magnetic field from the ADCS (nT)",
+            "unit": "nT"
+          },
+          {
+            "name": "main_adcs_flags",
+            "offset": 59,
+            "length": 1,
+            "type": "uint8",
+            "label": "adcs_flags"
+          },
+          {
+            "name": "main_adcs_last_bdot",
+            "offset": 60,
+            "length": 4,
+            "type": "unix_time_le",
+            "label": "Time of the last B-dot started by the automatic rate trigger, Unix seconds, 0 if none"
+          }
+        ]
+      },
+      "1C1D": {
+        "id": "pl_alt_beacon",
+        "label": "Payload supervisor secondary beacon (0x1C1D)",
+        "fields": [
+          {
+            "name": "alt_timestamp",
+            "offset": 0,
+            "length": 4,
+            "type": "unix_time_le",
+            "label": "Supervisor time, Unix seconds"
+          },
+          {
+            "name": "alt_last_gs_contact",
+            "offset": 4,
+            "length": 4,
+            "type": "unix_time_le",
+            "label": "Time of the last ground station command, Unix seconds, 0 if none"
+          },
+          {
+            "name": "alt_status_flags",
+            "offset": 8,
+            "length": 1,
+            "type": "uint8",
+            "label": "status_flags"
+          },
+          {
+            "name": "alt_nodes_present",
+            "offset": 9,
+            "length": 1,
+            "type": "uint8",
+            "label": "Bit mask of the MCU cluster nodes present on the bus"
+          },
+          {
+            "name": "alt_muxpos",
+            "offset": 10,
+            "length": 1,
+            "type": "uint8",
+            "label": "Node UART multiplexer position"
+          },
+          {
+            "name": "alt_node_pwr_status",
+            "offset": 11,
+            "length": 1,
+            "type": "uint8",
+            "label": "Bit mask of powered nodes"
+          },
+          {
+            "name": "alt_node_rst_status",
+            "offset": 12,
+            "length": 1,
+            "type": "uint8",
+            "label": "Bit mask of nodes held in reset"
+          },
+          {
+            "name": "alt_cluster_tx_bytes",
+            "offset": 13,
+            "length": 4,
+            "type": "uint32_le",
+            "label": "Bytes sent on the node UART since boot"
+          },
+          {
+            "name": "alt_cluster_rx_bytes",
+            "offset": 17,
+            "length": 4,
+            "type": "uint32_le",
+            "label": "Bytes received on the node UART since boot"
+          },
+          {
+            "name": "alt_sbc_last_reply",
+            "offset": 21,
+            "length": 4,
+            "type": "unix_time_le",
+            "label": "Time of the last spectrometer reply, Unix seconds, 0 if none"
+          },
+          {
+            "name": "alt_log_sequence",
+            "offset": 25,
+            "length": 4,
+            "type": "uint32_le",
+            "label": "Sequence number of the last entry written to the flash log"
+          },
+          {
+            "name": "alt_active_schedules",
+            "offset": 29,
+            "length": 1,
+            "type": "uint8",
+            "label": "active_schedules"
+          },
+          {
+            "name": "alt_scheduler_queue_len",
+            "offset": 30,
+            "length": 1,
+            "type": "uint8",
+            "label": "scheduler_queue_len"
+          },
+          {
+            "name": "alt_bus_current",
+            "offset": 31,
+            "length": 2,
+            "type": "uint16_le",
+            "label": "Supervisor bus current (mA)",
+            "unit": "mA"
+          },
+          {
+            "name": "alt_bus_current_max",
+            "offset": 33,
+            "length": 2,
+            "type": "uint16_le",
+            "label": "Peak bus current since the previous beacon (mA)",
+            "unit": "mA"
+          },
+          {
+            "name": "alt_mfs_flags",
+            "offset": 35,
+            "length": 1,
+            "type": "uint8",
+            "label": "Message from space status flags"
+          },
+          {
+            "name": "alt_mfs_cached",
+            "offset": 36,
+            "length": 1,
+            "type": "uint8",
+            "label": "Message entries in the cache"
+          },
+          {
+            "name": "alt_mfs_sent",
+            "offset": 37,
+            "length": 2,
+            "type": "uint16_le",
+            "label": "Messages sent since boot"
+          },
+          {
+            "name": "alt_mfs_failed",
+            "offset": 39,
+            "length": 2,
+            "type": "uint16_le",
+            "label": "Messages failed since boot"
+          },
+          {
+            "name": "alt_mfs_next_id",
+            "offset": 41,
+            "length": 2,
+            "type": "uint16_le",
+            "label": "Next pending message entry, 0 if none"
+          },
+          {
+            "name": "alt_mfs_next_slot",
+            "offset": 43,
+            "length": 4,
+            "type": "unix_time_le",
+            "label": "Time of the next message, Unix seconds, 0 if none"
+          },
+          {
+            "name": "alt_sstv_state",
+            "offset": 47,
+            "length": 1,
+            "type": "uint8",
+            "label": "SSTV event state, 0 none, 1 waiting, 2 running, 3 over"
+          },
+          {
+            "name": "alt_sstv_flags",
+            "offset": 48,
+            "length": 1,
+            "type": "uint8",
+            "label": "sstv_flags"
+          },
+          {
+            "name": "alt_sstv_next_file",
+            "offset": 49,
+            "length": 1,
+            "type": "uint8",
+            "label": "Next SSTV event image file"
+          },
+          {
+            "name": "alt_sstv_sent",
+            "offset": 50,
+            "length": 2,
+            "type": "uint16_le",
+            "label": "SSTV event images sent since boot"
+          },
+          {
+            "name": "alt_sstv_refused",
+            "offset": 52,
+            "length": 2,
+            "type": "uint16_le",
+            "label": "SSTV event transmissions refused since boot"
+          },
+          {
+            "name": "alt_sstv_out_of_area",
+            "offset": 54,
+            "length": 2,
+            "type": "uint16_le",
+            "label": "SSTV event transmissions skipped outside the allowed area since boot"
+          },
+          {
+            "name": "alt_sstv_last_tx",
+            "offset": 56,
+            "length": 4,
+            "type": "unix_time_le",
+            "label": "Time of the last SSTV event transmission, Unix seconds, 0 if none"
+          }
+        ]
+      },
+      "1033": {
+        "id": "sbc_beacon",
+        "label": "Gamma spectrometer beacon (0x1033)",
+        "fields": [
+          {
+            "name": "sbc_flags",
+            "offset": 0,
+            "length": 1,
+            "type": "uint8",
+            "label": "flags"
+          },
+          {
+            "name": "sbc_interval_ms",
+            "offset": 1,
+            "length": 4,
+            "type": "uint32_le",
+            "label": "Time since the previous POLL (ms)",
+            "unit": "ms"
+          },
+          {
+            "name": "sbc_counts",
+            "offset": 5,
+            "length": 3,
+            "type": "uint24_le",
+            "label": "Accepted events since the previous POLL"
+          },
+          {
+            "name": "sbc_triggers",
+            "offset": 8,
+            "length": 3,
+            "type": "uint24_le",
+            "label": "Trigger edges since the previous POLL"
+          },
+          {
+            "name": "sbc_n_bands",
+            "offset": 11,
+            "length": 1,
+            "type": "uint8",
+            "label": "n_bands"
+          },
+          {
+            "name": "sbc_band0",
+            "offset": 12,
+            "length": 3,
+            "type": "uint24_le",
+            "label": "Counts per band since the previous POLL"
+          },
+          {
+            "name": "sbc_band1",
+            "offset": 15,
+            "length": 3,
+            "type": "uint24_le",
+            "label": "Counts per band since the previous POLL"
+          },
+          {
+            "name": "sbc_band2",
+            "offset": 18,
+            "length": 3,
+            "type": "uint24_le",
+            "label": "Counts per band since the previous POLL"
+          },
+          {
+            "name": "sbc_band3",
+            "offset": 21,
+            "length": 3,
+            "type": "uint24_le",
+            "label": "Counts per band since the previous POLL"
+          },
+          {
+            "name": "sbc_band4",
+            "offset": 24,
+            "length": 3,
+            "type": "uint24_le",
+            "label": "Counts per band since the previous POLL"
+          },
+          {
+            "name": "sbc_band5",
+            "offset": 27,
+            "length": 3,
+            "type": "uint24_le",
+            "label": "Counts per band since the previous POLL"
+          },
+          {
+            "name": "sbc_band6",
+            "offset": 30,
+            "length": 3,
+            "type": "uint24_le",
+            "label": "Counts per band since the previous POLL"
+          },
+          {
+            "name": "sbc_band7",
+            "offset": 33,
+            "length": 3,
+            "type": "uint24_le",
+            "label": "Counts per band since the previous POLL"
+          },
+          {
+            "name": "sbc_hv_temp",
+            "offset": 36,
+            "length": 2,
+            "type": "int16_le",
+            "label": "0.1 degree C",
+            "scale": 0.1,
+            "unit": "℃"
+          },
+          {
+            "name": "sbc_amp_temp",
+            "offset": 38,
+            "length": 2,
+            "type": "int16_le",
+            "label": "0.1 degree C",
+            "scale": 0.1,
+            "unit": "℃"
+          },
+          {
+            "name": "sbc_sipm_temp",
+            "offset": 40,
+            "length": 2,
+            "type": "int16_le",
+            "label": "0.1 degree C",
+            "scale": 0.1,
+            "unit": "℃"
+          },
+          {
+            "name": "sbc_mcu_temp",
+            "offset": 42,
+            "length": 2,
+            "type": "int16_le",
+            "label": "0.1 degree C",
+            "scale": 0.1,
+            "unit": "℃"
+          },
+          {
+            "name": "sbc_vbias",
+            "offset": 44,
+            "length": 2,
+            "type": "uint16_le",
+            "label": "SiPM bias voltage (mV)",
+            "unit": "mV"
+          },
+          {
+            "name": "sbc_pot_hv",
+            "offset": 46,
+            "length": 1,
+            "type": "uint8",
+            "label": "pot_hv"
+          },
+          {
+            "name": "sbc_pot_amp",
+            "offset": 47,
+            "length": 1,
+            "type": "uint8",
+            "label": "pot_amp"
+          },
+          {
+            "name": "sbc_pot_det",
+            "offset": 48,
+            "length": 1,
+            "type": "uint8",
+            "label": "pot_det"
+          },
+          {
+            "name": "sbc_rest_mv",
+            "offset": 49,
+            "length": 2,
+            "type": "uint16_le",
+            "label": "Preamp output between pulses (0.1 mV).",
+            "scale": 0.1,
+            "unit": "mV"
+          },
+          {
+            "name": "sbc_rest_noise",
+            "offset": 51,
+            "length": 1,
+            "type": "uint8",
+            "label": "Preamp rest output std. dev (0.1 mV).",
+            "scale": 0.1,
+            "unit": "mV"
+          },
+          {
+            "name": "sbc_baseline_cps",
+            "offset": 52,
+            "length": 2,
+            "type": "uint16_le",
+            "label": "Trigger rate baseline"
+          },
+          {
+            "name": "sbc_product_id",
+            "offset": 54,
+            "length": 2,
+            "type": "uint16_le",
+            "label": "product_id"
+          },
+          {
+            "name": "sbc_product_len",
+            "offset": 56,
+            "length": 2,
+            "type": "uint16_le",
+            "label": "product_len"
+          },
+          {
+            "name": "sbc_product_age_ms",
+            "offset": 58,
+            "length": 4,
+            "type": "uint32_le",
+            "label": "product_age_ms"
+          },
+          {
+            "name": "sbc_light_xn",
+            "offset": 62,
+            "length": 2,
+            "type": "uint16_le",
+            "label": "Blue channel light reading"
+          },
+          {
+            "name": "sbc_light_xp",
+            "offset": 64,
+            "length": 2,
+            "type": "uint16_le",
+            "label": "Blue channel light reading"
+          },
+          {
+            "name": "sbc_light_yn",
+            "offset": 66,
+            "length": 2,
+            "type": "uint16_le",
+            "label": "Blue channel light reading"
+          },
+          {
+            "name": "sbc_light_yp",
+            "offset": 68,
+            "length": 2,
+            "type": "uint16_le",
+            "label": "Blue channel light reading"
+          },
+          {
+            "name": "sbc_light_zn",
+            "offset": 70,
+            "length": 2,
+            "type": "uint16_le",
+            "label": "Blue channel light reading"
+          },
+          {
+            "name": "sbc_light_zp",
+            "offset": 72,
+            "length": 2,
+            "type": "uint16_le",
+            "label": "Blue channel light reading"
+          },
+          {
+            "name": "sbc_below_threshold",
+            "offset": 74,
+            "length": 3,
+            "type": "uint24_le",
+            "label": "Events under the digital threshold since the previous POLL"
+          },
+          {
+            "name": "sbc_pileup",
+            "offset": 77,
+            "length": 3,
+            "type": "uint24_le",
+            "label": "Events rejected as pile-up since the previous POLL"
+          },
+          {
+            "name": "sbc_live_ms",
+            "offset": 80,
+            "length": 4,
+            "type": "uint32_le",
+            "label": "Measured live time since the previous POLL (ms)",
+            "unit": "ms"
+          },
+          {
+            "name": "sbc_stat_triggers",
+            "offset": 84,
+            "length": 4,
+            "type": "uint32_le",
+            "label": "stat_triggers"
+          },
+          {
+            "name": "sbc_stat_accepted",
+            "offset": 88,
+            "length": 4,
+            "type": "uint32_le",
+            "label": "stat_accepted"
+          },
+          {
+            "name": "sbc_stat_below_threshold",
+            "offset": 92,
+            "length": 4,
+            "type": "uint32_le",
+            "label": "stat_below_threshold"
+          },
+          {
+            "name": "sbc_stat_pileup",
+            "offset": 96,
+            "length": 4,
+            "type": "uint32_le",
+            "label": "stat_pileup"
+          },
+          {
+            "name": "sbc_stat_busy",
+            "offset": 100,
+            "length": 4,
+            "type": "uint32_le",
+            "label": "stat_busy"
+          },
+          {
+            "name": "sbc_stat_live_ms",
+            "offset": 104,
+            "length": 4,
+            "type": "uint32_le",
+            "label": "stat_live_ms"
+          },
+          {
+            "name": "sbc_stat_edge_delay0",
+            "offset": 108,
+            "length": 4,
+            "type": "uint32_le",
+            "label": "Debug information"
+          },
+          {
+            "name": "sbc_stat_edge_delay1",
+            "offset": 112,
+            "length": 4,
+            "type": "uint32_le",
+            "label": "Debug information"
+          },
+          {
+            "name": "sbc_stat_edge_delay2",
+            "offset": 116,
+            "length": 4,
+            "type": "uint32_le",
+            "label": "Debug information"
+          },
+          {
+            "name": "sbc_stat_edge_delay3",
+            "offset": 120,
+            "length": 4,
+            "type": "uint32_le",
+            "label": "Debug information"
+          },
+          {
+            "name": "sbc_stat_edge_delay4",
+            "offset": 124,
+            "length": 4,
+            "type": "uint32_le",
+            "label": "Debug information"
+          },
+          {
+            "name": "sbc_stat_edge_delay5",
+            "offset": 128,
+            "length": 4,
+            "type": "uint32_le",
+            "label": "Debug information"
+          },
+          {
+            "name": "sbc_stat_edge_delay6",
+            "offset": 132,
+            "length": 4,
+            "type": "uint32_le",
+            "label": "Debug information"
+          },
+          {
+            "name": "sbc_stat_edge_delay7",
+            "offset": 136,
+            "length": 4,
+            "type": "uint32_le",
+            "label": "Debug information"
+          },
+          {
+            "name": "sbc_tlm_uptime",
+            "offset": 140,
+            "length": 4,
+            "type": "uint32_le",
+            "label": "Spectrometer uptime (s)",
+            "unit": "s"
+          },
+          {
+            "name": "sbc_tlm_flags",
+            "offset": 144,
+            "length": 1,
+            "type": "uint8",
+            "label": "tlm_flags"
+          },
+          {
+            "name": "sbc_tlm_total_counts",
+            "offset": 145,
+            "length": 4,
+            "type": "uint32_le",
+            "label": "tlm_total_counts"
+          }
+        ]
+      }
+    }
+  }
+}

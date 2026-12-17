@@ -253,3 +253,24 @@ def test_luca_has_a_sputnix_format_that_decodes_its_records() -> None:
     )
     tf = decode_telemetry("RS90S", frame[16:], 67287)
     assert "beacon_uhf" in tf.record_ids
+
+
+def test_sakhacube_cholbon_records_are_decoded_with_the_ksy_layout() -> None:
+    from comms.telemetry.decoder import decode_telemetry
+
+    # real frames of 2026-11-26 (supervisor beacons) and 2026-11-29 (gamma spectrometer)
+    beacon = bytes.fromhex(
+        "a460a2848e4060a4a66270a6406300f01c1c1c00010040008b8c076bc5c0066b1480078080edd2060036a84d00828c076b9f026101000023002300a6adcabfa32486bf6acce5bfc64de846a5c2b2c27399ef4603000000001d1c1c0001003c006c8c076be354066b14000000000000000000000000000000000100ff0300002100230003000000000000000000000000000000000000000000000000"
+    )
+    sbc = bytes.fromhex(
+        "a460a2848e4060a4a66270a6406300f033101c000100950001ee2600001e000027000005000000150000020000040000030000000000000000000000e3ffe0ffe9fff6ff1466f764c8d5500410000000000000000000440e28094f190800d550250e000000000000e02600002e6ff900e93f2a000000000000000000452fcf001d71c002470c0000d8370000b8ef0000c62d0200297a03006d8f010057dd00000000000049b5000009e73f2a00"
+    )
+    tf = decode_telemetry("RS18S", beacon[16:], 67290)
+    assert tf.record_ids == ["pl_main_beacon", "pl_alt_beacon"]
+    by_name = {f.name: f for f in tf.fields}
+    assert by_name["main_bus_current"].scaled_value == 35
+    tf = decode_telemetry("RS18S", sbc[16:], 67290)
+    assert tf.record_ids == ["sbc_beacon"]
+    by_name = {f.name: f for f in tf.fields}
+    assert by_name["sbc_hv_temp"].scaled_value == pytest.approx(-2.9)
+    assert by_name["sbc_counts"].raw_value == 30  # a 24-bit counter

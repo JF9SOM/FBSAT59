@@ -340,6 +340,20 @@ def _decode_field(payload: bytes, field_def: dict[str, Any]) -> TelemetryField |
             is_integer=(float(scale).is_integer() and bits_add == 0.0),
         )
 
+    if ftype == "uint24_le":
+        # A 3-byte unsigned little-endian integer (struct has no such format).
+        if len(chunk) < 3:
+            return None
+        raw = int.from_bytes(chunk[:3], "little")
+        return TelemetryField(
+            name=field_def["name"],
+            label=label,
+            raw_value=raw,
+            scaled_value=float(raw) * scale + float(field_def.get("add", 0.0)),
+            unit=unit,
+            is_integer=float(scale).is_integer(),
+        )
+
     fmt = _STRUCT_MAP.get(ftype)
     if fmt is None:
         return None
