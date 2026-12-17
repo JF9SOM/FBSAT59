@@ -151,7 +151,8 @@ _PD_SCAN_MS = 121.6
 
 def _to_pixel(freq_hz: np.ndarray) -> np.ndarray:
     """Frequency (Hz) -> 0..255 (1500 Hz black, 2300 Hz white)."""
-    return np.clip((freq_hz - FREQ_BLACK) / _FREQ_RANGE * 255.0, 0.0, 255.0)
+    pixels: np.ndarray = np.clip((freq_hz - FREQ_BLACK) / _FREQ_RANGE * 255.0, 0.0, 255.0)
+    return pixels
 
 
 def _runs(mask: np.ndarray) -> tuple[np.ndarray, np.ndarray]:

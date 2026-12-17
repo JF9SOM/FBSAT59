@@ -91,7 +91,8 @@ def _resample(audio: NDArray[np.float32], src_rate: int) -> NDArray[np.float32]:
         right = np.minimum(left + 1, len(audio) - 1)
         frac = (src_pos - left).astype(np.float32)
         out = audio[left] * (1.0 - frac) + audio[right] * frac
-        return out.astype(np.float32)
+        resampled: NDArray[np.float32] = out.astype(np.float32)
+        return resampled
 
 
 # ---------------------------------------------------------------------------

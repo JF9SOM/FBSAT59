@@ -535,7 +535,8 @@ class Demodulator:
                 self._agc_level = (1 - alpha) * self._agc_level + alpha * (target / peak)
             audio = audio * self._agc_level
         audio = audio * self._audio_gain
-        return np.clip(audio, -1.0, 1.0).astype(np.float32)
+        clipped: np.ndarray = np.clip(audio, -1.0, 1.0).astype(np.float32)
+        return clipped
 
     # ------------------------------------------------------------------
     # Filter design
