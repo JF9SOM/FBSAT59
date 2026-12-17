@@ -241,3 +241,15 @@ def test_a_non_ui_ax25_frame_is_decoded_again_without_its_header() -> None:
     assert len(series["uhf_t_amp"].points) == 2
     assert classify_field("ps_t1") == CAT_TEMPERATURE
     assert classify_field("ps_uab") == CAT_POWER
+
+
+def test_luca_has_a_sputnix_format_that_decodes_its_records() -> None:
+    from comms.telemetry.decoder import decode_telemetry, get_telemetry_id_defs
+
+    assert get_telemetry_id_defs(67287) is not None
+    # a real Luca frame (2026-12-13): UHF beacon record, then the 5-channel power record
+    frame = bytes.fromhex(
+        "a464829c8c4060a4a67260a6406300f046420200010019000500ff702119571e2f8b1e6bd9db0000802500002c00b01e0021ed040001003000090007000500000002000000ceff0000340000000000000096fef4ffd4fe1fff00400000cc1e7fe20000d5dd955a4a04"
+    )
+    tf = decode_telemetry("RS90S", frame[16:], 67287)
+    assert "beacon_uhf" in tf.record_ids
