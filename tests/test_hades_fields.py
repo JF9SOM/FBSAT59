@@ -6,6 +6,10 @@ The frames are real ones (descrambled payloads, CRC removed) from SatNOGS Networ
 
 from __future__ import annotations
 
+import struct
+
+import pytest
+
 from comms.telemetry import hades_fields as hf
 
 POWER_SUN = bytes.fromhex("1ca44d0300877609625000fbb86d7f046473400ffb01d7001000000000")
@@ -152,6 +156,39 @@ def test_game_deploy_extended_and_empty_ephemeris() -> None:
     ext = _values(EXT_POWER)
     assert len(ext) == 60 and ext["v5"] == 0x0FD0 and ext["v4"] == 0x0FA0
     assert all(v == 0 for k, v in _values(EPHEMERIS_EMPTY).items() if k in ("utc", "lat", "cnt"))
+
+
+def test_extended_power_values_are_signed() -> None:
+    # In the real frame the CPU (8) and payload (9) channels carry negative currents/powers:
+    # read unsigned they would show as 65,5xx.
+    ext = _values(EXT_POWER)
+    assert (ext["i8"], ext["p8"]) == (-17, -93)
+    assert (ext["i9"], ext["p9"]) == (-1140, -6152)
+
+
+def test_ephemeris_is_read_big_endian() -> None:
+    elements = (1.5, -2.25e-5, 3.0e-4, 97.5, 123.456, 0.0012, 270.0, 90.0, 15.2)
+    payload = bytes([0xCC]) + struct.pack(
+        ">IHII" + "I" + "f" * 9 + "hhHB",
+        1_700_000_000,
+        12,
+        145_925_000,
+        436_888_000,
+        1_699_999_000,
+        *elements,
+        -35,
+        -170,
+        550,
+        7,
+    )
+    assert len(payload) == 62
+    v = _values(payload)
+    assert (v["utc"], v["adr"], v["ful"], v["fdl"]) == (1_700_000_000, 12, 145_925_000, 436_888_000)
+    assert v["epoch"] == 1_699_999_000
+    assert (v["lat"], v["lon"], v["alt"], v["cnt"]) == (-35, -170, 550, 7)
+    names = ("xndt2o", "xndd6o", "bstar", "xincl", "xnodeo", "eo", "omegao", "xmo", "xno")
+    for name, sent in zip(names, elements, strict=True):
+        assert float(v[name]) == pytest.approx(sent, rel=1e-6), name  # type: ignore[arg-type]
 
 
 def test_undecodable_payloads_give_none() -> None:

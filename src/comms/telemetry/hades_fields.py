@@ -14,10 +14,15 @@ A packet's *payload* is what :mod:`comms.telemetry.hades_fsk` hands out: the typ
 the data, no CRC, already descrambled.
 
 Shown as raw numbers: the units of the deployment packet (type 8) and of the extended power
-packet (type 9) are not stated in the document, nor are the encoding of the TLE elements and
-position of the ephemeris packet (type 12) (UNNE-1B has only sent zeros so far) or the meaning of
-the sun-sensor values (type 6; its 16-bit words are sent high byte first, the other packets send
-them low byte first).
+packet (type 9; its values are signed 16-bit words) are not stated in the document, nor is the
+meaning of the sun-sensor values (type 6; its 16-bit words are sent high byte first, the other
+packets send them low byte first).
+
+The ephemeris packet (type 12) is a big-endian struct: Unix times, the satellite address and
+frequencies, the TLE elements as IEEE-754 singles and a signed latitude/longitude. The layout
+comes from the struct definitions of AMSAT-EA's UNNE-1B decoder (GPL-3.0, so only the layout was
+read, no code taken). UNNE-1B has only sent zeros in it so far, so this is not checked on a real
+frame yet.
 
 Packet type 15 is not the "SMART-IR experiment" of the document on UNNE-1B: it is a CODEC2 700C
 voice message, in the same form as HADES-SA's type 11 (a packet number, then 35 bytes XOR-masked
@@ -27,6 +32,7 @@ frames SatNOGS collected, it is a Spanish reading of the first chapter of Don Qu
 
 from __future__ import annotations
 
+import struct
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import NamedTuple
@@ -114,6 +120,21 @@ def _byte(offset: int, scale: float = 1) -> Callable[[bytes], Value]:
 
 def _word(offset: int, scale: float = 1) -> Callable[[bytes], Value]:
     return lambda d: _u(d, offset, 2) * scale
+
+
+def _sword(offset: int) -> Callable[[bytes], Value]:
+    """A signed 16-bit word sent low byte first (the extended power packet's ``s16`` fields)."""
+    return lambda d: int.from_bytes(d[offset : offset + 2], "little", signed=True)
+
+
+def _be(offset: int, size: int, signed: bool = False) -> Callable[[bytes], Value]:
+    """A big-endian integer (the ephemeris packet is stored with a big-endian struct layout)."""
+    return lambda d: int.from_bytes(d[offset : offset + size], "big", signed=signed)
+
+
+def _float_be(offset: int) -> Callable[[bytes], Value]:
+    """A big-endian IEEE-754 single, shown with enough digits for a TLE element."""
+    return lambda d: f"{struct.unpack('>f', d[offset : offset + 4])[0]:.9g}"
 
 
 def _temp(offset: int) -> Callable[[bytes], Value]:
@@ -406,7 +427,7 @@ _EXT_POWER = TypeDef(
     "Extended power",
     121,
     tuple(
-        _count(f"{short}{c}", f"{name} {label} (raw)", _word(1 + 2 * (6 * c + q)))
+        _count(f"{short}{c}", f"{name} {label} (raw)", _sword(1 + 2 * (6 * c + q)))
         for c, name in enumerate(_EXT_CHANNELS)
         for q, (short, label) in enumerate(_EXT_QUANTITIES)
     ),
@@ -464,28 +485,21 @@ _EPHEMERIS = TypeDef(
     "Ephemeris",
     62,
     (
-        _count("utc", "UTC (raw)", lambda d: _u(d, 1, 4)),
-        _count("adr", "Satellite address (raw)", _word(5)),
+        # The whole packet is a big-endian struct (AMSAT-EA's UNNE-1B decoder, ef.h).
+        _count("utc", "UTC (Unix seconds)", _be(1, 4)),
+        _count("adr", "Satellite address", _be(5, 2)),
+        _count("ful", "Uplink frequency", _be(7, 4)),
+        _count("fdl", "Downlink frequency", _be(11, 4)),
+        _count("epoch", "TLE epoch (Unix seconds)", _be(15, 4)),
         *(
-            _field(n, f"TLE {n} (raw)", "", _hex_byte(15 + 4 * i, 4))
+            _field(n, f"TLE {n}", "", _float_be(19 + 4 * i))
             for i, n in enumerate(
-                (
-                    "epoch",
-                    "xndt2o",
-                    "xndd6o",
-                    "bstar",
-                    "xincl",
-                    "xnodeo",
-                    "eo",
-                    "omegao",
-                    "xmo",
-                    "xno",
-                )
+                ("xndt2o", "xndd6o", "bstar", "xincl", "xnodeo", "eo", "omegao", "xmo", "xno")
             )
         ),
-        _count("lat", "Latitude (raw)", _word(55)),
-        _count("lon", "Longitude (raw)", _word(57)),
-        _count("alt", "Altitude (raw)", _word(59)),
+        _count("lat", "Latitude", _be(55, 2, signed=True), "°"),
+        _count("lon", "Longitude", _be(57, 2, signed=True), "°"),
+        _count("alt", "Altitude", _be(59, 2), "km"),
         _count("cnt", "Counter", _byte(61)),
     ),
 )
