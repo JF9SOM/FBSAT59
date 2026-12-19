@@ -368,12 +368,12 @@ def test_panel_shows_the_packet_count_of_an_opened_stored_picture(
     panel.add_frame(_frame(31))
     panel.add_frame(_frame(200, fill=0x00))  # padding: not counted
     panel.start_new_image()
-    assert "#2: 0 / ? packets" in panel._status.text()
+    assert "#2: picture packets 0/?" in panel._status.text()
     panel.build_picture(1)
-    assert "#1: 2 / ? packets" in panel._status.text()
+    assert "#1: picture packets 2/?" in panel._status.text()
     assert "collecting #2" in panel._status.text()
     panel.add_frame(_frame(5))  # a new packet: back to the picture being collected
-    assert "#2: 1 / ? packets" in panel._status.text()
+    assert "#2: picture packets 1/?" in panel._status.text()
     panel.shutdown()
 
 
@@ -411,7 +411,7 @@ def test_panel_collects_into_a_chosen_picture(qtbot: QtBot, conn: sqlite3.Connec
     panel.collect_into(1)
     panel.add_frame(_frame(31))
     assert panel.store.packets_of(1).keys() == {30, 31}
-    assert "#1: 2 / ? packets" in panel._status.text()
+    assert "#1: picture packets 2/?" in panel._status.text()
     assert "collecting" not in panel._status.text()
     panel.shutdown()
 
@@ -436,9 +436,9 @@ def test_panel_and_list_show_the_size_once_start_and_end_are_held(
     panel = Arica2ImagePanel(conn)
     qtbot.addWidget(panel)
     panel.add_frame(_marked(26, b"\xff\xd8"))
-    assert "#1: 1 / ? packets" in panel._status.text()
+    assert "#1: picture packets 1/?" in panel._status.text()
     panel.add_frame(_marked(153, b"\xff\xd9"))
-    assert "#1: 2 / 128 packets" in panel._status.text()
+    assert "#1: picture packets 2/128" in panel._status.text()
     assert panel.store.pictures()[0].total == 128
     panel.shutdown()
 
