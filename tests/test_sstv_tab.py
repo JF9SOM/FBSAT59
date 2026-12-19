@@ -1743,3 +1743,24 @@ def test_picking_another_satellites_thumbnail_names_it_without_the_time(tab: Sst
     tab._on_history_clicked(item)
     assert tab._arica2_panel._status.text().endswith("HADES-SA (68446) image 48")
     assert "UTC" not in tab._arica2_panel._status.text()
+
+
+def test_thumbnail_caption_is_name_and_image_number() -> None:
+    from ui.sstv_tab import thumbnail_name
+
+    assert thumbnail_name("HADES-SA (68446) image 48") == "HADES-SA #48"
+    assert thumbnail_name("HADES-SA (68446)") == "HADES-SA"
+    assert thumbnail_name("ASRTU-1 (61781) image 7") == "ASRTU-1 #7"
+    assert thumbnail_name("SSTV") == "SSTV"
+    assert thumbnail_name("ARICA-2 (68796)") == "ARICA-2"
+    assert thumbnail_name("My Sat (IO-117) image 3") == "My Sat (IO-117) #3"
+
+
+def test_built_thumbnail_is_captioned_with_the_short_name(tab: SstvTab) -> None:
+    from PySide6.QtGui import QImage
+
+    img = QImage(8, 8, QImage.Format.Format_RGB32)
+    tab._record_completed_image(img, "SSDV", sat_name_override="HADES-SA (68446) image 48")
+    item = tab._history_list.item(tab._history_list.count() - 1)
+    assert item.text().split("\n")[0] == "HADES-SA #48"
+    assert "HADES-SA (68446) image 48" in item.toolTip()

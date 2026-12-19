@@ -134,6 +134,21 @@ _UPLOAD_DUPLICATE_S = 10.0
 logger = logging.getLogger(__name__)
 
 
+_NAME_WITH_IMAGE = re.compile(r"^(?P<name>.*?)(?: \(\d+\))?(?: image (?P<image>\d+))?$")
+
+
+def thumbnail_name(sat_name: str) -> str:
+    """Short thumbnail caption: ``HADES-SA (68446) image 48`` becomes ``HADES-SA #48``.
+
+    The thumbnails are narrow, so the satellite number is left out (it stays in the tooltip).
+    """
+    found = _NAME_WITH_IMAGE.match(sat_name.strip())
+    if found is None or not found.group("name"):
+        return sat_name
+    suffix = f" #{found.group('image')}" if found.group("image") else ""
+    return f"{found.group('name')}{suffix}"
+
+
 class _ThumbnailItem(QListWidgetItem):
     """List item that stores a full-resolution QImage alongside its thumbnail."""
 
@@ -1985,8 +2000,9 @@ class SstvTab(QWidget):
         sat_name = sat_name_override if sat_name_override is not None else self._sat_name
 
         now = datetime.now(UTC)
-        label = f"{sat_name or 'SSTV'}\n{now.strftime('%H:%M UTC')}"
-        item = _ThumbnailItem(qimg, label)
+        stamp = now.strftime("%H:%M UTC")
+        item = _ThumbnailItem(qimg, f"{thumbnail_name(sat_name or 'SSTV')}\n{stamp}")
+        item.setToolTip(f"{sat_name or 'SSTV'}\n{stamp}")  # the full name, for a narrow thumbnail
         self._history_list.addItem(item)
 
         self._persist_to_db(qimg, mode, now, sat_name=sat_name)
