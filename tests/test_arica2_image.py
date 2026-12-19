@@ -226,8 +226,8 @@ def test_import_keeps_two_pictures_apart_by_pass(conn: sqlite3.Connection) -> No
             _at(300, old_a),  # the old picture again on another pass
         ]
     )
-    assert outcome.packets == 5  # IDs 30 is in both pictures
-    assert outcome.new == 5
+    assert outcome.packets == 4  # ID 30 is in both pictures; the padding packet is not counted
+    assert outcome.new == 4
     assert outcome.image_sets == [1, 2]
     assert store.packets_of(1).keys() == {30, 31}
     assert store.packets_of(2).keys() == {1, 30, 200}
@@ -341,3 +341,11 @@ def test_stored_images_dialog_lists_and_builds_arica2_pictures(
     with qtbot.waitSignal(dialog.arica2_build_requested) as blocker:
         dialog._on_build()
     assert blocker.args == [2]
+
+
+def test_store_counts_only_packets_with_picture_data(conn: sqlite3.Connection) -> None:
+    store = restore.ImagePacketStore(conn)
+    store.add(_frame(30, fill=0x11))
+    store.add(_frame(200, fill=0x00))
+    assert store.ids() == [30, 200]
+    assert store.data_ids() == [30]

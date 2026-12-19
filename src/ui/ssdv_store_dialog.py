@@ -26,7 +26,6 @@ from PySide6.QtWidgets import (
 
 from comms.arica2.image_restore import (
     ARICA2_NORADS,
-    PACKETS_PER_IMAGE,
     ImagePacketStore,
     PictureInfo,
 )
@@ -139,7 +138,7 @@ class SsdvStoreDialog(QDialog):
             keys = (None, None, g.image_id, g.width * g.height, g.packets, g.updated_at)
             self._fill_row(row, self._cells(g), keys, (_KIND_SSDV, g.id))
         for row, p in enumerate(pictures, start=len(groups)):
-            keys = (None, None, p.image_set, 0, p.packets, p.updated_at)
+            keys = (None, None, p.image_set, 0, p.with_data, p.updated_at)
             self._fill_row(row, self._arica2_cells(p), keys, (_KIND_ARICA2, p.image_set))
         self._table.setSortingEnabled(True)  # re-applies the column the user chose
         self._table.resizeColumnsToContents()
@@ -175,7 +174,7 @@ class SsdvStoreDialog(QDialog):
             _("ARICA-2 camera"),
             str(p.image_set),
             "–",
-            f"{p.packets} / {PACKETS_PER_IMAGE}",
+            str(p.with_data),  # the padding packets are not counted
             format_stamp(p.updated_at),
         ]
 

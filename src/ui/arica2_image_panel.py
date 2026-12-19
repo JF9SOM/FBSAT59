@@ -111,9 +111,10 @@ class Arica2ImagePanel(QWidget):
     def refresh(self) -> None:
         """Update the status line and the per-group counts in its tooltip."""
         ids = self._store.ids()
+        data_ids = self._store.data_ids()  # the all-zero padding packets are not counted
         parts = [
-            _("ARICA-2 image #{n}: {count} / {total} packets").format(
-                n=self._store.image_set, count=len(ids), total=restore.PACKETS_PER_IMAGE
+            _("ARICA-2 image #{n}: {count} packets with picture data").format(
+                n=self._store.image_set, count=len(data_ids)
             )
         ]
         if not restore.is_ready(self._conn):
@@ -130,7 +131,7 @@ class Arica2ImagePanel(QWidget):
             parts.append(self._note)
         self._status.setText("   ".join(parts))
         self._status.setToolTip(
-            "\n".join(f"{a}–{b}: {n}/{b - a + 1}" for a, b, n in restore.group_counts(ids))
+            "\n".join(f"{a}–{b}: {n}/{b - a + 1}" for a, b, n in restore.group_counts(data_ids))
         )
         self._restore_btn.setEnabled(bool(ids) and self._worker is None)
 
@@ -173,7 +174,8 @@ class Arica2ImagePanel(QWidget):
         outcome = self._store.add(frame)
         if outcome is None or outcome == "same":
             return
-        self._gained += 1
+        if restore.carries_data(frame):  # all-zero padding packets are not picture data
+            self._gained += 1
         if outcome == "changed":
             self._changed += 1
         self.refresh()

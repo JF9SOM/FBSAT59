@@ -175,12 +175,12 @@ class PictureInfo:
 class ImportOutcome:
     """What :meth:`ImagePacketStore.import_timed` did with a file's frames."""
 
-    packets: int  # picture packets found (a packet ID counts once per picture it is in)
-    new: int  # packets that were not stored yet
+    packets: int  # packets with picture data found (once per picture the ID is in)
+    new: int  # ... of which were not stored yet (all-zero padding packets are not counted)
     image_sets: list[int]  # the pictures the packets went to, oldest pass first
 
 
-def _carries_data(frame: bytes) -> bool:
+def carries_data(frame: bytes) -> bool:
     """True if the packet has picture data (the satellite also sends all-zero padding)."""
     return any(frame[3:])
 
@@ -194,8 +194,8 @@ def _contradicts(stored: dict[int, bytes], packets: dict[int, bytes]) -> bool:
     """
     return any(
         number in stored
-        and _carries_data(stored[number])
-        and _carries_data(frame)
+        and carries_data(stored[number])
+        and carries_data(frame)
         and stored[number][1:] != frame[1:]
         for number, frame in packets.items()
     )
@@ -322,7 +322,7 @@ class ImagePacketStore:
             packets: dict[int, bytes] = {}
             for _when, frame in one_pass:
                 number = packet_id(frame) or 0
-                if number not in packets or _carries_data(frame):
+                if number not in packets or carries_data(frame):
                     packets[number] = frame
             # The picture the previous pass went to first, then the others, newest first
             candidates = [current, *(n for n in reversed(usable) if n != current)]
@@ -332,14 +332,14 @@ class ImagePacketStore:
                 next_number += 1
                 held[target] = {}
                 usable.append(target)
-            found.update((target, number) for number in packets)
+            found.update((target, n) for n, f in packets.items() if carries_data(f))
             for number, frame in packets.items():
                 row = held[target].get(number)
-                if row is not None and (row[1:] == frame[1:] or not _carries_data(frame)):
+                if row is not None and (row[1:] == frame[1:] or not carries_data(frame)):
                     continue
                 self._store(target, number, frame)
                 held[target][number] = frame
-                new += int(row is None)
+                new += int(row is None and carries_data(frame))
             if target not in used:
                 used.append(target)
             current = target
@@ -361,6 +361,15 @@ class ImagePacketStore:
             (self.image_set,),
         ).fetchall()
         return [int(r[0]) for r in rows]
+
+    def data_ids(self) -> list[int]:
+        """Packet IDs of the current picture whose packet carries picture data, ascending."""
+        rows = self._conn.execute(
+            "SELECT packet_id, frame_hex FROM arica2_image_packets WHERE image_set = ? "
+            "ORDER BY packet_id",
+            (self.image_set,),
+        ).fetchall()
+        return [int(r[0]) for r in rows if carries_data(bytes.fromhex(str(r[1])))]
 
     def kiss_text(self, image_set: int | None = None) -> str:
         """A picture's packets (the current one by default) as KISS lines, the program's input."""
