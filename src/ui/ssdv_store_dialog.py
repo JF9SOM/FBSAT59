@@ -63,6 +63,7 @@ class SsdvStoreDialog(QDialog):
 
     build_requested: Signal = Signal(int)  # group id
     arica2_build_requested: Signal = Signal(int)  # ARICA-2 image set
+    arica2_collect_requested: Signal = Signal(int)  # ARICA-2 image set to add new packets to
 
     def __init__(
         self,
@@ -117,6 +118,17 @@ class SsdvStoreDialog(QDialog):
         self._build_btn = QPushButton(_("🖼 Build Image"))
         self._build_btn.clicked.connect(self._on_build)
         buttons.addWidget(self._build_btn)
+        # Only ARICA-2 pictures: its packets carry no picture number, so the app has to be told
+        # which picture new packets belong to (SSDV packets name their picture themselves).
+        self._collect_btn = QPushButton(_("Collect into this picture"))
+        self._collect_btn.setToolTip(
+            _(
+                "ARICA-2 packets carry no picture number. Make this the picture that newly "
+                "received packets and imported files are added to."
+            )
+        )
+        self._collect_btn.clicked.connect(self._on_collect)
+        buttons.addWidget(self._collect_btn)
         self._delete_btn = QPushButton(_("🗑 Delete"))
         self._delete_btn.clicked.connect(self._on_delete)
         buttons.addWidget(self._delete_btn)
@@ -194,9 +206,11 @@ class SsdvStoreDialog(QDialog):
         return picked[1] if picked else None
 
     def _update_buttons(self) -> None:
-        have = self._selected() is not None
+        picked = self._selected()
+        have = picked is not None
         self._build_btn.setEnabled(have)
         self._delete_btn.setEnabled(have)
+        self._collect_btn.setVisible(have and picked[0] == _KIND_ARICA2)  # type: ignore[index]
 
     def _on_build(self) -> None:
         picked = self._selected()
@@ -207,6 +221,11 @@ class SsdvStoreDialog(QDialog):
             self.arica2_build_requested.emit(number)
         else:
             self.build_requested.emit(number)
+
+    def _on_collect(self) -> None:
+        picked = self._selected()
+        if picked is not None and picked[0] == _KIND_ARICA2:
+            self.arica2_collect_requested.emit(picked[1])
 
     def _on_delete(self) -> None:
         picked = self._selected()

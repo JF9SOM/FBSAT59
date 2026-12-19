@@ -375,3 +375,42 @@ def test_panel_shows_the_packet_count_of_an_opened_stored_picture(
     panel.add_frame(_frame(5))  # a new packet: back to the picture being collected
     assert "#2: 1 packets" in panel._status.text()
     panel.shutdown()
+
+
+def test_collect_button_is_only_shown_for_arica2_pictures(
+    qtbot: QtBot, conn: sqlite3.Connection
+) -> None:
+    from comms.sstv.packet_store import KIND_STANDARD, SsdvPacketStore
+    from tests.test_ssdv_store import real_packet
+    from ui.ssdv_store_dialog import SsdvStoreDialog
+
+    ssdv = SsdvPacketStore(conn)
+    ssdv.add(1, KIND_STANDARD, real_packet(image=9, pid=0))
+    store = restore.ImagePacketStore(conn)
+    store.add(_frame(30))
+    dialog = SsdvStoreDialog(ssdv, lambda n: "sat", arica2_store=store)
+    qtbot.addWidget(dialog)
+    dialog.show()
+    names = {dialog._table.item(r, 1).text(): r for r in range(2)}
+    dialog._table.selectRow(names["Standard SSDV"])
+    assert not dialog._collect_btn.isVisible()  # the satellite numbers these pictures itself
+    dialog._table.selectRow(names["ARICA-2 camera"])
+    assert dialog._collect_btn.isVisible()
+    with qtbot.waitSignal(dialog.arica2_collect_requested) as blocker:
+        dialog._collect_btn.click()
+    assert blocker.args == [1]
+
+
+def test_panel_collects_into_a_chosen_picture(qtbot: QtBot, conn: sqlite3.Connection) -> None:
+    from ui.arica2_image_panel import Arica2ImagePanel
+
+    panel = Arica2ImagePanel(conn)
+    qtbot.addWidget(panel)
+    panel.add_frame(_frame(30))
+    panel.start_new_image()  # picture 2, empty
+    panel.collect_into(1)
+    panel.add_frame(_frame(31))
+    assert panel.store.packets_of(1).keys() == {30, 31}
+    assert "#1: 2 packets" in panel._status.text()
+    assert "collecting" not in panel._status.text()
+    panel.shutdown()

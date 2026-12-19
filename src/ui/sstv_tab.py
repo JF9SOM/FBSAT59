@@ -1670,6 +1670,7 @@ class SstvTab(QWidget):
         dialog.build_requested.connect(self._on_build_stored)
         if panel is not None:
             dialog.arica2_build_requested.connect(panel.build_picture)
+            dialog.arica2_collect_requested.connect(panel.collect_into)
         dialog.exec()
 
     def _on_build_stored(self, group_id: int) -> None:

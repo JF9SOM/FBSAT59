@@ -9630,3 +9630,15 @@ msgstr "セル電圧"
 #, python-brace-format
 msgid "(stored picture; collecting #{n})"
 msgstr "（保存済みの画像。収集中は #{n}）"
+
+#: src/ui/ssdv_store_dialog.py
+msgid "Collect into this picture"
+msgstr "この画像を収集先にする"
+
+#: src/ui/ssdv_store_dialog.py
+msgid ""
+"ARICA-2 packets carry no picture number. Make this the picture that newly "
+"received packets and imported files are added to."
+msgstr ""
+"ARICA-2のパケットには画像の番号がありません。新しく受信したパケットと取り込ん"
+"だファイルを追加する先を、この画像にします。"

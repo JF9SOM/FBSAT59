@@ -256,6 +256,15 @@ class Arica2ImagePanel(QWidget):
         self._shown_set = image_set
         self.restore_pictures([image_set])
 
+    def collect_into(self, image_set: int) -> None:
+        """Add the packets received from now on (and imported files) to picture *image_set*."""
+        self._timer.stop()
+        self._store.select_image(image_set)
+        self._shown_set = None
+        self._changed = 0
+        self._note = ""
+        self.refresh()
+
     def _restore_next(self) -> None:
         """Start the next queued picture that holds packets."""
         while self._queue:
