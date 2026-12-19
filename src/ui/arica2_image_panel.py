@@ -120,8 +120,7 @@ class Arica2ImagePanel(QWidget):
                 n=shown, count=len(data_ids), total=self._store.total_of(shown) or "?"
             )
         ]
-        if shown != current:
-            parts.append(_("(stored picture; collecting #{n})").format(n=current))
+        parts.append(_("(collecting)") if shown == current else _("(stored)"))
         if not restore.is_ready(self._conn):
             parts.append(_("image program not installed"))
         if self._changed:

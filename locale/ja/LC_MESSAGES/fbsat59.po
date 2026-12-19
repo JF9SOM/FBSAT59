@@ -9627,9 +9627,11 @@ msgid "Cell voltage"
 msgstr "セル電圧"
 
 #: src/ui/arica2_image_panel.py
-#, python-brace-format
-msgid "(stored picture; collecting #{n})"
-msgstr "（保存済みの画像。収集中は #{n}）"
+msgid "(collecting)"
+msgstr "（収集中）"
+
+msgid "(stored)"
+msgstr "（保存済画像）"
 
 #: src/ui/ssdv_store_dialog.py
 msgid "Collect into this picture"

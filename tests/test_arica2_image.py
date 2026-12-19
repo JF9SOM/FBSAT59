@@ -371,7 +371,7 @@ def test_panel_shows_the_packet_count_of_an_opened_stored_picture(
     assert "#2: picture packets 0/?" in panel._status.text()
     panel.build_picture(1)
     assert "#1: picture packets 2/?" in panel._status.text()
-    assert "collecting #2" in panel._status.text()
+    assert "(stored)" in panel._status.text()
     panel.add_frame(_frame(5))  # a new packet: back to the picture being collected
     assert "#2: picture packets 1/?" in panel._status.text()
     panel.shutdown()
@@ -412,7 +412,8 @@ def test_panel_collects_into_a_chosen_picture(qtbot: QtBot, conn: sqlite3.Connec
     panel.add_frame(_frame(31))
     assert panel.store.packets_of(1).keys() == {30, 31}
     assert "#1: picture packets 2/?" in panel._status.text()
-    assert "collecting" not in panel._status.text()
+    assert "(stored)" not in panel._status.text()
+    assert "(collecting)" in panel._status.text()
     panel.shutdown()
 
 
@@ -478,5 +479,6 @@ def test_picking_a_thumbnail_makes_the_status_line_describe_that_picture(
     assert "#1: picture packets 2/128" in panel._status.text()
     panel.show_picture(2)
     assert "#2: picture packets 1/?" in panel._status.text()
-    assert "collecting" not in panel._status.text()
+    assert "(stored)" not in panel._status.text()
+    assert "(collecting)" in panel._status.text()
     panel.shutdown()
