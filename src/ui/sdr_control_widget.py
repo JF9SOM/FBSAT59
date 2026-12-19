@@ -14,6 +14,7 @@ can auto-select the correct demodulation mode.
 from __future__ import annotations
 
 import logging
+import sqlite3
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -97,6 +98,56 @@ _REC_BANDWIDTHS: list[tuple[str, int]] = [
     ("500 kHz", 500_000),
     ("1 MHz", 1_000_000),
 ]
+
+
+_REC_BW_SETTING_KEY = "sdr_rec_bw_hz"
+
+
+def _load_rec_bw_index() -> int:
+    """Index into _REC_BANDWIDTHS saved by the user, or the 250 kHz default."""
+    default = 2
+    try:
+        from data.database import get_db_path
+
+        db_path = get_db_path()
+        if not db_path.exists():
+            return default
+        conn = sqlite3.connect(str(db_path))
+        try:
+            row = conn.execute(
+                "SELECT value FROM app_settings WHERE key = ?", (_REC_BW_SETTING_KEY,)
+            ).fetchone()
+        finally:
+            conn.close()
+        if row and row[0]:
+            saved_hz = int(row[0])
+            for i, (_label, hz) in enumerate(_REC_BANDWIDTHS):
+                if hz == saved_hz:
+                    return i
+    except Exception:
+        logger.debug("Could not load saved IQ record bandwidth", exc_info=True)
+    return default
+
+
+def _save_rec_bw_hz(bw_hz: int) -> None:
+    """Persist the IQ recording bandwidth so Autotrack recordings reuse it."""
+    try:
+        from data.database import get_db_path
+
+        db_path = get_db_path()
+        if not db_path.exists():
+            return
+        conn = sqlite3.connect(str(db_path))
+        try:
+            conn.execute(
+                "INSERT OR REPLACE INTO app_settings (key, value) VALUES (?, ?)",
+                (_REC_BW_SETTING_KEY, str(bw_hz)),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+    except Exception:
+        logger.debug("Could not save IQ record bandwidth", exc_info=True)
 
 
 def _format_mmss(seconds: float) -> str:
@@ -754,7 +805,8 @@ class SdrControlWidget(QWidget):
         self._rec_bw_combo = QComboBox()
         for label, _bw in _REC_BANDWIDTHS:
             self._rec_bw_combo.addItem(label)
-        self._rec_bw_combo.setCurrentIndex(2)  # 250 kHz default
+        self._rec_bw_combo.setCurrentIndex(_load_rec_bw_index())
+        self._rec_bw_combo.currentIndexChanged.connect(self._on_rec_bw_changed)
         bw_row.addWidget(self._rec_bw_combo)
         bw_row.addStretch()
         v.addLayout(bw_row)
@@ -974,6 +1026,11 @@ class SdrControlWidget(QWidget):
 
     def _toggle_audio(self) -> None:
         self._set_audio(not self._audio_on)
+
+    def _on_rec_bw_changed(self, idx: int) -> None:
+        """Remember the chosen recording bandwidth across restarts."""
+        if 0 <= idx < len(_REC_BANDWIDTHS):
+            _save_rec_bw_hz(_REC_BANDWIDTHS[idx][1])
 
     def _start_recording(self) -> None:
         if self._pipeline is None or self._recording:
