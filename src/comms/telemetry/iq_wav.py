@@ -18,6 +18,7 @@ from typing import NamedTuple
 
 import numpy as np
 
+_UINT32_MAX = 0xFFFFFFFF  # data chunk size field value meaning "to the end of the file"
 _FORMAT_PCM = 1
 _FORMAT_FLOAT = 3
 _FORMAT_EXTENSIBLE = 0xFFFE
@@ -75,7 +76,10 @@ def read_wav_info(path: Path) -> WavInfo:
                         raise WavError(f"unsupported sample format (tag {tag}, {bits} bit)")
                     offset = f.tell()
                     available = Path(path).stat().st_size - offset
-                    data_bytes = min(size, available)  # a truncated file is read as far as it goes
+                    # A truncated file is read as far as it goes. The recorder writes
+                    # 0xFFFFFFFF once the data outgrows the 32-bit size field (over
+                    # 4 GiB, ~8.9 min at 1 MHz); that means "to the end of the file".
+                    data_bytes = available if size == _UINT32_MAX else min(size, available)
                     bytes_per_frame = 8 if float_samples else 4
                     return WavInfo(
                         float(rate), float_samples, offset, data_bytes // bytes_per_frame

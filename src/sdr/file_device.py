@@ -59,22 +59,40 @@ def parse_start_time_from_filename(name: str) -> datetime | None:
         return None
 
 
+def _load_iq_wav(path: Path) -> tuple[float, np.ndarray]:
+    """Load an I/Q WAV as (sample rate, complex64 samples).
+
+    float32 files (everything the recorder writes) are read straight into
+    complex64 -- interleaved I,Q floats are exactly that layout -- using the
+    size found by read_wav_info(), which understands the 0xFFFFFFFF "to end of
+    file" size the recorder writes past 4 GiB. scipy's reader cannot load those
+    files. Other formats still go through scipy.
+    """
+    from comms.telemetry.iq_wav import WavError, read_wav_info
+
+    try:
+        info = read_wav_info(path)
+    except WavError:
+        info = None
+    if info is not None and info.float_samples:
+        samples = np.fromfile(path, dtype=np.complex64, count=info.frames, offset=info.data_offset)
+        return float(info.sample_rate), samples
+    # Imported here, not at module level: scipy is an optional dependency
+    # (see CLAUDE.md's optional-import notes).
+    import scipy.io.wavfile as wav
+
+    rate, data = wav.read(str(path))
+    data = np.asarray(data, dtype=np.float32)
+    return float(rate), (data[:, 0] + 1j * data[:, 1]).astype(np.complex64)
+
+
 class SdrFileDevice:
     """Duck-typed SdrDevice that replays a recorded .iq.wav file."""
 
     def __init__(self, wav_path: Path, start_paused: bool = False) -> None:
-        # Imported here, not at module level: scipy is an optional
-        # dependency (see CLAUDE.md's optional-import notes) and every
-        # other sdr.* module already avoids a hard import-time
-        # dependency on it for the same reason (recorder.py).
-        import scipy.io.wavfile as wav
-
-        rate, data = wav.read(str(wav_path))
-        # recorder.py always writes float32 stereo, I=left (real), Q=right
-        # (imag) -- see comms.aprs... no, sdr.recorder's module docstring.
-        data = np.asarray(data, dtype=np.float32)
-        self._samples: np.ndarray = (data[:, 0] + 1j * data[:, 1]).astype(np.complex64)
-        self._sample_rate: float = float(rate)
+        rate, samples = _load_iq_wav(Path(wav_path))
+        self._samples: np.ndarray = samples
+        self._sample_rate: float = rate
         self._lock = threading.Lock()
         self._pos: int = 0
         self._streaming = False

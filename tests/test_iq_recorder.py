@@ -177,3 +177,38 @@ def test_recorder_never_records_wider_than_the_stream(tmp_path: Path) -> None:
     rec.put_samples(_tone(20_000, 250_000, 5_000))
     rec.stop()
     assert _read_header(path)[1] == 250_000
+
+
+def _write_capped_header(path: Path, rate: int, n_frames: int) -> np.ndarray:
+    """A recorder-style WAV whose data size field holds the 0xFFFFFFFF "to end of file" value."""
+    iq = (np.arange(n_frames) + 1j * (np.arange(n_frames) + 0.5)).astype(np.complex64)
+    w = _StreamingWavWriter(path, rate)
+    w.write(iq)
+    w.close()
+    raw = bytearray(path.read_bytes())
+    raw[52:56] = struct.pack("<I", 0xFFFFFFFF)
+    path.write_bytes(bytes(raw))
+    return iq
+
+
+def test_wav_info_reads_past_4gib_when_size_field_is_capped(tmp_path: Path) -> None:
+    from comms.telemetry.iq_wav import read_wav_info
+
+    path = tmp_path / "big.iq.wav"
+    _write_capped_header(path, 1_000_000, 8)
+    frames = (4 * 2**30) // 8 + 1000  # more than the 32-bit size field can hold
+    with open(path, "r+b") as f:
+        f.truncate(56 + frames * 8)  # sparse: takes no disk space
+    info = read_wav_info(path)
+    assert info.frames == frames
+    assert info.sample_rate == 1_000_000
+
+
+def test_file_device_loads_capped_header_file(tmp_path: Path) -> None:
+    from sdr.file_device import SdrFileDevice
+
+    path = tmp_path / "99_X_20261219T060000Z.iq.wav"
+    iq = _write_capped_header(path, 250_000, 500)
+    dev = SdrFileDevice(path)
+    assert dev.sample_rate == 250_000
+    assert np.array_equal(dev._samples, iq)
