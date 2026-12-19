@@ -53,7 +53,7 @@ from comms.aprs.engine import (
 )
 from comms.arica2.image_restore import ARICA2_NORADS
 from comms.signal_clock import signal_time
-from comms.sstv.csv_import import CsvExtract, extract_from_csv, read_csv_frames
+from comms.sstv.csv_import import CsvExtract, extract_from_csv, read_csv_timed_frames
 from comms.sstv.file_decoder import SOUNDFILE_AVAILABLE, load_audio_mono
 from comms.sstv.packet_store import (
     KIND_DSLWP,
@@ -1687,11 +1687,12 @@ class SstvTab(QWidget):
         """ARICA-2 pictures are not SSDV: hand every frame of the CSV to the ARICA-2 panel."""
         title = _("Import SatNOGS CSV")
         try:
-            frames = read_csv_frames(path)
+            frames = read_csv_timed_frames(path)
         except OSError as exc:
             self._on_csv_failed(str(exc))
             return
-        packets, new = panel.import_frames(frames)
+        outcome = panel.import_frames(frames)
+        packets, new = outcome.packets, outcome.new
         if not packets:
             message = _("No ARICA-2 picture packets were found in this file ({n} frames).").format(
                 n=len(frames)
@@ -1700,6 +1701,13 @@ class SstvTab(QWidget):
             message = _(
                 "{frames} frames read: {packets} ARICA-2 picture packets ({new} new)."
             ).format(frames=len(frames), packets=packets, new=new)
+            if len(outcome.image_sets) > 1:
+                message += "\n" + _(
+                    "The file holds {n} different pictures (image {sets}); each was rebuilt."
+                ).format(
+                    n=len(outcome.image_sets),
+                    sets=", ".join(f"#{n}" for n in outcome.image_sets),
+                )
         QMessageBox.information(self, title, message)
 
     def _on_csv_failed(self, message: str) -> None:

@@ -7,6 +7,7 @@ FBSAT59 and is downloaded by the user).
 from __future__ import annotations
 
 import sqlite3
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -201,4 +202,96 @@ def test_panel_says_when_a_recording_added_no_new_packets(
     panel.end_batch()
     assert "1 new picture packet(s) added" in panel._status.text()
     assert "No new picture packets" not in panel._status.text()
+    panel.shutdown()
+
+
+def _at(minute: int, frame: bytes) -> tuple[datetime, bytes]:
+    return datetime(2026, 12, 19, 6, 0, tzinfo=UTC) + timedelta(minutes=minute), frame
+
+
+def test_import_keeps_two_pictures_apart_by_pass(conn: sqlite3.Connection) -> None:
+    store = restore.ImagePacketStore(conn)
+    old_a, old_b = _frame(30, fill=0x11), _frame(31, fill=0x11)
+    new_first = _frame(1, fill=0x33)  # arrives before the first packet that contradicts
+    new_30 = _frame(30, fill=0x22)  # same ID as old_a, other data
+    padding = _frame(200, fill=0x00)  # all-zero padding fits any picture
+    outcome = store.import_timed(
+        [
+            _at(0, old_a),
+            _at(1, old_b),
+            _at(100, new_first),  # a later pass: new picture
+            _at(101, new_30),
+            _at(102, padding),
+            _at(300, old_a),  # the old picture again on another pass
+        ]
+    )
+    assert outcome.packets == 5  # IDs 30 is in both pictures
+    assert outcome.new == 5
+    assert outcome.image_sets == [1, 2]
+    assert store.packets_of(1).keys() == {30, 31}
+    assert store.packets_of(2).keys() == {1, 30, 200}
+    assert store.image_set == 1  # the newest pass belongs to the old picture again
+    assert store.packets_of(2)[30] == new_30
+
+
+def test_import_puts_a_whole_pass_with_the_picture_it_agrees_with(
+    conn: sqlite3.Connection,
+) -> None:
+    store = restore.ImagePacketStore(conn)
+    outcome = store.import_timed(
+        [
+            _at(0, _frame(30, fill=0x11)),
+            # One pass: the first packets are new IDs, the contradiction comes last
+            _at(100, _frame(1, fill=0x33)),
+            _at(101, _frame(2, fill=0x33)),
+            _at(102, _frame(30, fill=0x22)),
+        ]
+    )
+    assert outcome.image_sets == [1, 2]
+    assert store.packets_of(1).keys() == {30}
+    assert store.packets_of(2).keys() == {1, 2, 30}
+
+
+def test_import_adds_a_repeated_picture_to_the_stored_one(conn: sqlite3.Connection) -> None:
+    store = restore.ImagePacketStore(conn)
+    store.add(_frame(30, fill=0x11))
+    outcome = store.import_timed([_at(0, _frame(30, fill=0x11)), _at(1, _frame(31, fill=0x11))])
+    assert outcome.image_sets == [1]
+    assert outcome.new == 1
+    assert store.ids() == [30, 31]
+
+
+def test_panel_import_rebuilds_every_picture(
+    qtbot: QtBot,
+    conn: sqlite3.Connection,
+    program: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from ui.arica2_image_panel import Arica2ImagePanel
+
+    built: list[int] = []
+
+    def _restore(script: Path, text: str, result_dir: Path) -> restore.RestoreResult:
+        built.append(int(result_dir.name.split("_")[-1]))
+        picture = tmp_path / "picture.png"
+        image = QImage(64, 48, QImage.Format.Format_RGB32)
+        image.fill(QColor("#336699"))
+        image.save(str(picture))
+        return restore.RestoreResult(picture, "ok")
+
+    monkeypatch.setattr(restore, "restore_image", _restore)
+    monkeypatch.setattr(
+        Arica2ImagePanel, "_result_dir", staticmethod(lambda n: tmp_path / f"image_{n}")
+    )
+    panel = Arica2ImagePanel(conn)
+    qtbot.addWidget(panel)
+    restore.install_program(conn, _FAKE_PROGRAM.encode())
+    seen: list[int] = []
+    panel.image_restored.connect(lambda _picture, number: seen.append(number))
+
+    outcome = panel.import_frames([_at(0, _frame(30, fill=0x11)), _at(100, _frame(30, fill=0x22))])
+    assert outcome.image_sets == [1, 2]
+    qtbot.waitUntil(lambda: seen == [1, 2], timeout=10000)
+    assert built == [1, 2]
     panel.shutdown()

@@ -50,6 +50,7 @@ _MIN_LEN = 99
 _MAX_LEN = 104
 _MAX_SCRIPT_BYTES = 2_000_000
 _RUN_TIMEOUT_S = 120
+PASS_GAP_S = 1200  # frames further apart than this belong to different passes
 _IMAGE_SET_KEY = "arica2_image_set"
 _APPROVED_KEY = "arica2_restore_program_sha256"
 _CALLSIGN_RE = re.compile(r"[A-Z0-9]{1,6}(-\d{1,2})?")
@@ -160,6 +161,36 @@ def _is_ax25(frame: bytes) -> bool:
     )
 
 
+@dataclass(frozen=True)
+class ImportOutcome:
+    """What :meth:`ImagePacketStore.import_timed` did with a file's frames."""
+
+    packets: int  # picture packets found (a packet ID counts once per picture it is in)
+    new: int  # packets that were not stored yet
+    image_sets: list[int]  # the pictures the packets went to, oldest pass first
+
+
+def _carries_data(frame: bytes) -> bool:
+    """True if the packet has picture data (the satellite also sends all-zero padding)."""
+    return any(frame[3:])
+
+
+def _contradicts(stored: dict[int, bytes], packets: dict[int, bytes]) -> bool:
+    """True if a packet with data differs from the stored packet of the same ID.
+
+    The satellite repeats a picture unchanged on every pass, so a different packet with
+    data under the same ID can only come from another picture. All-zero padding fits any
+    picture. The command ID byte is not compared (as in :meth:`ImagePacketStore.add`).
+    """
+    return any(
+        number in stored
+        and _carries_data(stored[number])
+        and _carries_data(frame)
+        and stored[number][1:] != frame[1:]
+        for number, frame in packets.items()
+    )
+
+
 class ImagePacketStore:
     """Picture packets of every pass, kept per picture ("image set")."""
 
@@ -212,6 +243,85 @@ class ImagePacketStore:
         self._conn.commit()
         return "new" if row is None else "changed"
 
+    def image_sets(self) -> list[int]:
+        """Numbers of the pictures that hold packets, ascending."""
+        rows = self._conn.execute(
+            "SELECT DISTINCT image_set FROM arica2_image_packets ORDER BY image_set"
+        ).fetchall()
+        return [int(r[0]) for r in rows]
+
+    def packets_of(self, image_set: int) -> dict[int, bytes]:
+        """The packets of picture *image_set* by packet ID."""
+        rows = self._conn.execute(
+            "SELECT packet_id, frame_hex FROM arica2_image_packets WHERE image_set = ?",
+            (image_set,),
+        ).fetchall()
+        return {int(r[0]): bytes.fromhex(str(r[1])) for r in rows}
+
+    def select_image(self, image_set: int) -> None:
+        """Make *image_set* the picture that new packets are added to."""
+        _set_setting(self._conn, _IMAGE_SET_KEY, str(image_set))
+
+    def import_timed(self, frames: list[tuple[datetime, bytes]]) -> ImportOutcome:
+        """Store the picture packets of a whole file, telling the pictures in it apart.
+
+        *frames* are ``(time, frame)``, any order. The frames are grouped into passes (a
+        gap of :data:`PASS_GAP_S` starts a new one) and each pass goes, as a whole, to the
+        newest picture it does not contradict (see :func:`_contradicts`), or to a new
+        picture if it contradicts all of them. Treating the pass as the unit keeps the
+        packets of a new picture that arrive before the first one that contradicts the
+        old picture. Afterwards the picture of the newest pass is the current one.
+        """
+        passes: list[list[tuple[datetime, bytes]]] = []
+        for when, frame in sorted(
+            ((w, f) for w, f in frames if packet_id(f) is not None), key=lambda x: x[0]
+        ):
+            if not passes or (when - passes[-1][-1][0]).total_seconds() > PASS_GAP_S:
+                passes.append([])
+            passes[-1].append((when, frame))
+
+        held = {number: self.packets_of(number) for number in self.image_sets()}
+        current = self.image_set
+        held.setdefault(current, {})
+        order = sorted(held)
+        found: set[tuple[int, int]] = set()
+        new = 0
+        used: list[int] = []
+        for one_pass in passes:
+            packets: dict[int, bytes] = {}
+            for _when, frame in one_pass:
+                number = packet_id(frame) or 0
+                if number not in packets or _carries_data(frame):
+                    packets[number] = frame
+            # The current picture first, then the newer ones, then the older ones
+            candidates = [current, *reversed([n for n in order if n != current])]
+            target = next((n for n in candidates if not _contradicts(held[n], packets)), None)
+            if target is None:
+                target = max(held) + 1
+                held[target] = {}
+                order.append(target)
+            found.update((target, number) for number in packets)
+            for number, frame in packets.items():
+                row = held[target].get(number)
+                if row is not None and (row[1:] == frame[1:] or not _carries_data(frame)):
+                    continue
+                self._store(target, number, frame)
+                held[target][number] = frame
+                new += int(row is None)
+            if target not in used:
+                used.append(target)
+            current = target
+        if passes:
+            self.select_image(current)
+        return ImportOutcome(len(found), new, used)
+
+    def _store(self, image_set: int, number: int, frame: bytes) -> None:
+        self._conn.execute(
+            "INSERT OR REPLACE INTO arica2_image_packets VALUES (?, ?, ?, ?)",
+            (image_set, number, frame.hex(), datetime.now(UTC).isoformat()),
+        )
+        self._conn.commit()
+
     def ids(self) -> list[int]:
         """Packet IDs held for the current picture, ascending."""
         rows = self._conn.execute(
@@ -220,11 +330,11 @@ class ImagePacketStore:
         ).fetchall()
         return [int(r[0]) for r in rows]
 
-    def kiss_text(self) -> str:
-        """The current picture's packets as KISS lines, the program's input format."""
+    def kiss_text(self, image_set: int | None = None) -> str:
+        """A picture's packets (the current one by default) as KISS lines, the program's input."""
         rows = self._conn.execute(
             "SELECT frame_hex FROM arica2_image_packets WHERE image_set = ? ORDER BY packet_id",
-            (self.image_set,),
+            (self.image_set if image_set is None else image_set,),
         ).fetchall()
         return "".join(kiss_line(bytes.fromhex(str(r[0]))) + "\n" for r in rows)
 

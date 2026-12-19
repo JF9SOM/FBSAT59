@@ -7,6 +7,7 @@ them a few seconds after the last new one.
 
 from __future__ import annotations
 
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -60,6 +61,7 @@ class Arica2ImagePanel(QWidget):
         self._store = restore.ImagePacketStore(conn)
         self._worker: _RestoreWorker | None = None
         self._run_again = False
+        self._queue: list[int] = []  # pictures still to rebuild after an import
         self._changed = 0  # packets whose data differed from the stored copy
         self._log = ""
         self._note = ""
@@ -193,24 +195,18 @@ class Arica2ImagePanel(QWidget):
             )
         self.refresh()
 
-    def import_frames(self, frames: list[bytes]) -> tuple[int, int]:
-        """Store the picture packets of a whole file and rebuild at once.
+    def import_frames(self, frames: list[tuple[datetime, bytes]]) -> restore.ImportOutcome:
+        """Store the picture packets of a whole file and rebuild every picture in it.
 
-        *frames* must be oldest first (the newest copy of a packet ID wins). Returns
-        ``(picture packet IDs in the frames, IDs that were not stored yet)``.
+        *frames* are ``(time, frame)``. The file may hold several pictures (the satellite
+        sends a new one now and then); each goes to its own image set, see
+        :meth:`restore.ImagePacketStore.import_timed`.
         """
-        found: set[int] = set()
-        new = 0
-        for frame in frames:
-            outcome = self._store.add(frame)
-            if outcome is None:
-                continue
-            found.add(restore.packet_id(frame) or 0)
-            new += int(outcome == "new")
-            self._changed += int(outcome == "changed")
-        if found:
-            self.restore_now()
-        return len(found), new
+        outcome = self._store.import_timed(frames)
+        if outcome.packets:
+            self._changed = 0
+            self.restore_pictures(outcome.image_sets)
+        return outcome
 
     # ------------------------------------------------------------ restore
 
@@ -229,10 +225,31 @@ class Arica2ImagePanel(QWidget):
         if not self._store.ids() or not restore.is_ready(self._conn):
             self.refresh()
             return
-        image_set = self._store.image_set
+        self._start_restore(self._store.image_set)
+
+    def restore_pictures(self, image_sets: list[int]) -> None:
+        """Rebuild each of *image_sets* one after the other (the last one stays on screen)."""
+        self._timer.stop()
+        if not restore.is_ready(self._conn):
+            self.refresh()
+            return
+        self._queue.extend(n for n in image_sets if n not in self._queue)
+        if self._worker is None:
+            self._restore_next()
+
+    def _restore_next(self) -> None:
+        """Start the next queued picture that holds packets."""
+        while self._queue:
+            image_set = self._queue.pop(0)
+            if self._store.packets_of(image_set):
+                self._start_restore(image_set)
+                return
+        self.refresh()
+
+    def _start_restore(self, image_set: int) -> None:
         self._worker = _RestoreWorker(
             restore.program_path(),
-            self._store.kiss_text(),
+            self._store.kiss_text(image_set),
             self._result_dir(image_set),
             image_set,
             self,
@@ -266,6 +283,8 @@ class Arica2ImagePanel(QWidget):
         if self._run_again:
             self._run_again = False
             self.restore_now()
+        elif self._queue:
+            self._restore_next()
 
     # ------------------------------------------------------------ buttons
 

@@ -114,3 +114,11 @@ def read_csv_frames(path: str | Path) -> list[bytes]:
         parsed = [p for p in map(parse_line, handle) if p is not None]
     parsed.sort(key=lambda p: p[0])
     return [frame for _when, frame in parsed]
+
+
+def read_csv_timed_frames(path: str | Path) -> list[tuple[datetime, bytes]]:
+    """Every ``(time, frame)`` of a SatNOGS frames CSV, oldest first (to tell passes apart)."""
+    with open(path, encoding="utf-8", errors="replace") as handle:
+        parsed = [p for p in map(parse_line, handle) if p is not None]
+    parsed.sort(key=lambda p: p[0])
+    return parsed
