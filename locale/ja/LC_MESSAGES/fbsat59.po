@@ -6853,11 +6853,11 @@ msgstr "このファイルにSSDVパケットは見つかりませんでした�
 #: src/ui/sstv_tab.py:1484
 #, python-brace-format
 msgid ""
-"{frames} frames read: {packets} valid SSDV packets ({new} new), {pictures} "
-"images. Select one in the list and press Build Image."
+"{frames} frames read: {packets} valid SSDV packets ({new} new), {images} "
+"images; {built} built."
 msgstr ""
 "{frames}フレームを読み込みました: 有効なSSDVパケット{packets}個（新規{new}"
-"個）、画像{pictures}枚。一覧で画像を選んで「画像を作成」を押してください。"
+"個）、画像{images}枚、うち{built}枚を作成しました。"
 
 #: src/ui/sstv_tab.py:1539
 msgid "SSDV packets: "
@@ -9644,3 +9644,8 @@ msgid ""
 msgstr ""
 "ARICA-2のパケットには画像の番号がありません。新しく受信したパケットと取り込ん"
 "だファイルを追加する先を、この画像にします。"
+
+#: src/ui/arica2_image_panel.py
+#, python-brace-format
+msgid "Image: {name}"
+msgstr "画像: {name}"

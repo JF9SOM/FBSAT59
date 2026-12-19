@@ -495,3 +495,18 @@ def test_new_image_uses_a_number_past_every_stored_picture(conn: sqlite3.Connect
     assert store.start_new_image() == 4  # not 2, which holds another picture
     assert store.image_set == 4
     assert store.start_new_image() == 4  # an empty picture is not skipped
+
+
+def test_status_line_names_another_image_picked_in_the_history(
+    qtbot: QtBot, conn: sqlite3.Connection
+) -> None:
+    from ui.arica2_image_panel import Arica2ImagePanel
+
+    panel = Arica2ImagePanel(conn)
+    qtbot.addWidget(panel)
+    panel.add_frame(_frame(30))
+    panel.show_other("HADES-SA (68446) 12:00 UTC")
+    assert panel._status.text() == "Image: HADES-SA (68446) 12:00 UTC"
+    panel.add_frame(_frame(31))  # new ARICA-2 packets bring the ARICA-2 line back
+    assert "ARICA-2 image #1" in panel._status.text()
+    panel.shutdown()

@@ -1104,18 +1104,21 @@ def test_csv_import_adds_pictures_to_the_store(
     monkeypatch.setattr(
         QMessageBox, "information", staticmethod(lambda *a, **k: shown.append(a[2]) or 0)
     )
-    monkeypatch.setattr(SstvTab, "_on_stored_images", lambda self: shown.append("dialog"))
+    built: list[int] = []
+    monkeypatch.setattr(SstvTab, "_on_build_stored", lambda self, gid: built.append(gid))
     path = tmp_path / "frames.csv"
     path.write_text(_csv_lines())
     tab._on_csv_extracted(extract_from_csv(path))
     assert tab._store is not None
     info = tab._store.groups()[0]
     assert info.norad == 68446 and info.packets == 3
-    assert "3 valid SSDV packets (3 new)" in shown[0] and shown[-1] == "dialog"
+    assert "3 valid SSDV packets (3 new)" in shown[0] and "1 images; 0 built" in shown[0]
+    assert built == [info.id]  # every image of the file is built, no list to pick from
     # importing the same file again adds nothing new
     shown.clear()
     tab._on_csv_extracted(extract_from_csv(path))
     assert "(0 new)" in shown[0] and tab._store.groups()[0].packets == 3
+    assert built == [info.id, info.id]
 
 
 def test_csv_without_ssdv_says_so(tab: SstvTab, monkeypatch: pytest.MonkeyPatch) -> None:

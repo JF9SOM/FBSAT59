@@ -63,6 +63,7 @@ class Arica2ImagePanel(QWidget):
         self._run_again = False
         self._queue: list[int] = []  # pictures still to rebuild after an import
         self._shown_set: int | None = None  # a stored picture opened from the list (None: current)
+        self._other: str | None = None  # name of a non-ARICA-2 image picked in the history
         self._changed = 0  # packets whose data differed from the stored copy
         self._log = ""
         self._note = ""
@@ -112,6 +113,11 @@ class Arica2ImagePanel(QWidget):
     def refresh(self) -> None:
         """Update the status line and the per-group counts in its tooltip."""
         ids = self._store.ids()
+        self._restore_btn.setEnabled(bool(ids) and self._worker is None)
+        if self._other is not None:
+            self._status.setText(_("Image: {name}").format(name=self._other))
+            self._status.setToolTip("")
+            return
         current = self._store.image_set
         shown = current if self._shown_set is None else self._shown_set
         data_ids = self._store.data_ids(shown)  # the all-zero padding packets are not counted
@@ -179,6 +185,7 @@ class Arica2ImagePanel(QWidget):
         if outcome is None or outcome == "same":
             return
         self._shown_set = None  # the count shown follows the picture being collected again
+        self._other = None
         if restore.carries_data(frame):  # all-zero padding packets are not picture data
             self._gained += 1
         if outcome == "changed":
@@ -211,6 +218,7 @@ class Arica2ImagePanel(QWidget):
         """
         outcome = self._store.import_timed(frames)
         self._shown_set = None
+        self._other = None
         if outcome.packets:
             self._changed = 0
             self.restore_pictures(outcome.image_sets)
@@ -228,6 +236,7 @@ class Arica2ImagePanel(QWidget):
         """Run the program on the stored packets (no-op without packets or program)."""
         self._timer.stop()
         self._shown_set = None
+        self._other = None
         if self._worker is not None:
             self._run_again = True
             return
@@ -253,11 +262,18 @@ class Arica2ImagePanel(QWidget):
             return
         self._note = _("restoring…")
         self._shown_set = image_set
+        self._other = None
         self.restore_pictures([image_set])
+
+    def show_other(self, name: str) -> None:
+        """Describe an image of another satellite or mode that was picked in the history."""
+        self._other = name
+        self.refresh()
 
     def show_picture(self, image_set: int) -> None:
         """Make the status line describe picture *image_set* (a thumbnail was picked)."""
         self._shown_set = image_set
+        self._other = None
         self._note = _("Image stored in {path}").format(path=self._result_dir(image_set))
         self.refresh()
 
@@ -266,6 +282,7 @@ class Arica2ImagePanel(QWidget):
         self._timer.stop()
         self._store.select_image(image_set)
         self._shown_set = None
+        self._other = None
         self._changed = 0
         self._note = ""
         self.refresh()
@@ -312,6 +329,7 @@ class Arica2ImagePanel(QWidget):
         else:
             self._note = _("Image stored in {path}").format(path=self._result_dir(image_set))
             self._shown_set = image_set  # the status line follows the picture on screen
+            self._other = None
             self.image_restored.emit(picture, image_set)
         self.refresh()
         if self._run_again:
@@ -339,6 +357,7 @@ class Arica2ImagePanel(QWidget):
         self._timer.stop()
         self._store.start_new_image()
         self._shown_set = None
+        self._other = None
         self._changed = 0
         self._note = ""
         self.refresh()

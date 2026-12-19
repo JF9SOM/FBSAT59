@@ -4946,6 +4946,13 @@ ARICA-2 の画像は要求に応じて番号付きパケット（Packet ID 1〜3
 - **画面の英語表記は picture ではなく image に統一（2026-12-19）**: ARICA-2 / SSDV の画面文言（「Image packets」
   「Image stored in …」など）と日本語 .po の msgid を picture → image に置換。コード内のコメント・識別子
   （`build_picture` 等）は変えていない。
+- **ARICA-2 以外の SSDV も CSV 取込で全画像を自動作成（2026-12-19）**: 以前は取込後に「保存済み画像」の一覧が
+  開き、1 枚ずつ選んで「Build Image」を押す必要があった（ARICA-2 だけ全画像が自動で作成された）。
+  `_on_csv_extracted` は取り込んだ全グループを古い順に `_on_build_stored` で作成し（最新が画面に残る）、
+  「N images; M built」と知らせる。一覧は後で作り直すときだけ使う。
+- **ARICA-2 モードで他の画像のサムネイルを選んだとき（2026-12-19）**: 上部の ARICA-2 行がそのまま残って画面と
+  食い違っていたので、`Arica2ImagePanel.show_other()` で「Image: <サムネイルの名前>」に替える。ARICA-2 の
+  サムネイル選択・新しいパケット・取込で ARICA-2 の表示に戻る。
 - **SSTV / SSDV タブは前回のモードで開く（2026-12-19）**: 以前は毎回先頭の「SSTV」で開いた（衛星の記憶は
   モードごとに `sstv_last_satellite:<モード>` にあったが、モード自体は記憶しておらず活きていなかった）。
   `_on_mode_changed()` が `app_settings` の `sstv_last_mode` へ保存し、`__init__` の最後で保存値（コンボに

@@ -1780,20 +1780,27 @@ class SstvTab(QWidget):
             new += int(result.is_new)
         self._store.commit()
         self._active_group.clear()  # the decoders reload from the store on the next packet
+        # Like ARICA-2: every image in the file is built right away (oldest first, so the newest
+        # one is left on screen); the Stored Images list is only for rebuilding one later.
+        order = sorted(groups)
+        before = self._history_list.count()
+        for group_id in order:
+            self._on_build_stored(group_id)
+        built = self._history_list.count() - before
         QMessageBox.information(
             self,
             _("Import SatNOGS CSV"),
             _(
                 "{frames} frames read: {packets} valid SSDV packets ({new} new), "
-                "{pictures} images. Select one in the list and press Build Image."
+                "{images} images; {built} built."
             ).format(
                 frames=extract.frames,
                 packets=len(extract.packets),
                 new=new,
-                pictures=len(groups),
+                images=len(groups),
+                built=built,
             ),
         )
-        self._on_stored_images()
 
     def _stop_ssdv(self) -> None:
         """Leave SSDV mode: disconnect from the AX.25 pipeline, decode what is buffered."""
@@ -2328,8 +2335,11 @@ class SstvTab(QWidget):
         if not isinstance(item, _ThumbnailItem):
             return
         self._current_image = item.full_image
-        if item.arica2_set is not None and self._arica2_panel is not None:
-            self._arica2_panel.show_picture(item.arica2_set)  # the status line follows the picture
+        if self._arica2_panel is not None:  # the status line follows the image on screen
+            if item.arica2_set is not None:
+                self._arica2_panel.show_picture(item.arica2_set)
+            else:
+                self._arica2_panel.show_other(item.text().replace("\n", " "))
         pix = QPixmap.fromImage(item.full_image).scaled(
             self._image_label.width(),
             self._image_label.height(),
