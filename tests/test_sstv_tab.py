@@ -1121,6 +1121,40 @@ def test_csv_import_adds_pictures_to_the_store(
     assert built == [info.id, info.id]
 
 
+def test_csv_asks_which_satellite_when_packets_do_not_name_one(
+    tab: SstvTab, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from PySide6.QtWidgets import QMessageBox
+
+    from comms.sstv.csv_import import extract_from_csv
+    from tests.test_fsk_ssdv import hades_packet
+
+    # a whole 256-byte packet (not the 251-byte HADES frame): nothing in it names the satellite
+    path = tmp_path / "frames.csv"
+    path.write_text(f"2026-10-17 10:00:00|{hades_packet(0).hex().upper()}||KM7DOS-CN87xi\n")
+    extract = extract_from_csv(path, 25544)
+    assert extract.unidentified == 1 and extract.default_norad == 25544
+    # the HADES frames of the other file name their satellite: no question
+    other = tmp_path / "hades.csv"
+    other.write_text(_csv_lines())
+    assert extract_from_csv(other, 25544).unidentified == 0
+
+    asked: list[str] = []
+    answers = [QMessageBox.StandardButton.No, QMessageBox.StandardButton.Yes]
+    monkeypatch.setattr(
+        QMessageBox,
+        "question",
+        staticmethod(lambda *a, **k: asked.append(a[2]) or answers.pop(0)),
+    )
+    monkeypatch.setattr(QMessageBox, "information", staticmethod(lambda *a, **k: 0))
+    monkeypatch.setattr(SstvTab, "_on_build_stored", lambda self, gid: None)
+    tab._on_csv_extracted(extract)  # answered No: nothing is stored
+    assert tab._store is not None and tab._store.groups() == []
+    assert "1 packets" in asked[0] and "25544" in asked[0]
+    tab._on_csv_extracted(extract)  # answered Yes: stored under the asked-about satellite
+    assert [g.norad for g in tab._store.groups()] == [25544]
+
+
 def test_csv_without_ssdv_says_so(tab: SstvTab, monkeypatch: pytest.MonkeyPatch) -> None:
     from PySide6.QtWidgets import QMessageBox
 

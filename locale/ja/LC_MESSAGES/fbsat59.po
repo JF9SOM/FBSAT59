@@ -9646,3 +9646,13 @@ msgstr ""
 #, python-brace-format
 msgid "Image: {name}"
 msgstr "画像: {name}"
+
+#: src/ui/sstv_tab.py
+msgid ""
+"{n} packets in this file do not say which satellite they are from. They will be stored as {name}.\n"
+"\n"
+"Is that the right satellite?"
+msgstr ""
+"このファイルの{n}個のパケットは、どの衛星のものか分かりません。{name}として保存します。\n"
+"\n"
+"この衛星でよいですか？"

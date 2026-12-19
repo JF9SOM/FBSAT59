@@ -1761,6 +1761,20 @@ class SstvTab(QWidget):
             self._csv_worker = None
         self._import_csv_btn.setEnabled(self._store is not None)
 
+    def _confirm_csv_satellite(self, extract: CsvExtract) -> bool:
+        """Ask which satellite the packets that do not name one are filed under."""
+        answer = QMessageBox.question(
+            self,
+            _("Import SatNOGS CSV"),
+            _(
+                "{n} packets in this file do not say which satellite they are from. "
+                "They will be stored as {name}.\n\nIs that the right satellite?"
+            ).format(n=extract.unidentified, name=self._satellite_name(extract.default_norad)),
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.Yes,
+        )
+        return bool(answer == QMessageBox.StandardButton.Yes)
+
     def _on_csv_extracted(self, extract: CsvExtract) -> None:
         """Add the CSV's valid packets to the store, then show the Stored Images."""
         if self._store is None:
@@ -1771,6 +1785,8 @@ class SstvTab(QWidget):
                 _("Import SatNOGS CSV"),
                 _("No SSDV packets were found in this file ({n} frames).").format(n=extract.frames),
             )
+            return
+        if extract.unidentified and not self._confirm_csv_satellite(extract):
             return
         new = 0
         groups: set[int] = set()

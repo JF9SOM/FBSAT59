@@ -51,6 +51,8 @@ class CsvExtract:
     frames: int  # lines with a usable timestamp and hex frame
     packets: list[CsvPacket]  # valid SSDV packets, oldest first
     invalid: int  # SSDV-looking frames that failed the CRC / repair
+    unidentified: int = 0  # valid packets whose frame does not say which satellite sent it
+    default_norad: int = 0  # the satellite those packets were filed under
 
 
 def parse_line(line: str) -> tuple[datetime, bytes] | None:
@@ -66,6 +68,13 @@ def parse_line(line: str) -> tuple[datetime, bytes] | None:
     if when.tzinfo is None:
         when = when.replace(tzinfo=UTC)
     return when, frame
+
+
+def frame_names_satellite(frame: bytes) -> bool:
+    """True if the frame's own format tells which satellite it came from (HADES-SA, ASRTU-1)."""
+    if len(frame) == _HADES_FRAME_LEN and frame[0] >> 4 == 10 and frame[0] & 15 == 3:
+        return True
+    return len(frame) == _CCSDS_FRAME_LEN
 
 
 def extract_packet(frame: bytes, default_norad: int) -> tuple[int, str, bytes] | None | bool:
@@ -86,7 +95,7 @@ def extract_packet(frame: bytes, default_norad: int) -> tuple[int, str, bytes] |
 
 def extract_from_csv(path: str | Path, default_norad: int = 0) -> CsvExtract:
     """Read a SatNOGS frames CSV and return its valid SSDV packets, oldest first."""
-    lines = frames = invalid = 0
+    lines = frames = invalid = unidentified = 0
     packets: list[CsvPacket] = []
     with open(path, encoding="utf-8", errors="replace") as handle:
         for line in handle:
@@ -104,8 +113,9 @@ def extract_from_csv(path: str | Path, default_norad: int = 0) -> CsvExtract:
             elif found:
                 norad, kind, packet = found  # type: ignore[misc]
                 packets.append(CsvPacket(when, norad, kind, packet))
+                unidentified += int(not frame_names_satellite(frame))
     packets.sort(key=lambda p: p.when)  # oldest first: the store splits reused image ids by time
-    return CsvExtract(lines, frames, packets, invalid)
+    return CsvExtract(lines, frames, packets, invalid, unidentified, default_norad)
 
 
 def read_csv_frames(path: str | Path) -> list[bytes]:
