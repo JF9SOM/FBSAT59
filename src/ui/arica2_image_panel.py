@@ -15,7 +15,6 @@ from PySide6.QtCore import QThread, QTimer, Signal
 from PySide6.QtGui import QImage
 from PySide6.QtWidgets import (
     QDialog,
-    QFileDialog,
     QHBoxLayout,
     QLabel,
     QMessageBox,
@@ -92,7 +91,6 @@ class Arica2ImagePanel(QWidget):
         buttons.addWidget(self._restore_btn)
         for label, slot in (
             (_("New image…"), self._on_new_image),
-            (_("Export KISS…"), self._on_export),
             (_("Program log"), self._on_show_log),
             (_("Image program…"), self.open_program_dialog),
         ):
@@ -361,18 +359,6 @@ class Arica2ImagePanel(QWidget):
         self._changed = 0
         self._note = ""
         self.refresh()
-
-    def _on_export(self) -> None:
-        default = Path.home() / f"ARICA-2_image{self._store.image_set}_kiss.txt"
-        path, _filter = QFileDialog.getSaveFileName(
-            self, _("Export KISS…"), str(default), "Text (*.txt);;All files (*)"
-        )
-        if not path:
-            return
-        try:
-            Path(path).write_text(self._store.kiss_text(), encoding="utf-8")
-        except OSError as exc:
-            QMessageBox.warning(self, _("Export KISS…"), str(exc))
 
     def _on_show_log(self) -> None:
         dialog = QDialog(self)

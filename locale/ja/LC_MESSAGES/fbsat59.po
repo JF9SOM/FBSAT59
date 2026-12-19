@@ -9046,9 +9046,6 @@ msgstr "画像を復元"
 msgid "New image…"
 msgstr "新しい画像…"
 
-msgid "Export KISS…"
-msgstr "KISS で書き出し…"
-
 msgid "Program log"
 msgstr "プログラムのログ"
 
