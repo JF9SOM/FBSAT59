@@ -2339,7 +2339,8 @@ class SstvTab(QWidget):
             if item.arica2_set is not None:
                 self._arica2_panel.show_picture(item.arica2_set)
             else:
-                self._arica2_panel.show_other(item.text().replace("\n", " "))
+                # the label's second line is the time the thumbnail was made, not the reception time
+                self._arica2_panel.show_other(item.text().split("\n")[0])
         pix = QPixmap.fromImage(item.full_image).scaled(
             self._image_label.width(),
             self._image_label.height(),

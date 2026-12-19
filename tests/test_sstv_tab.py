@@ -1694,3 +1694,18 @@ def test_the_mode_and_satellite_are_restored_at_the_next_launch(
     third = SstvTab(conn, rc, aprs_engine=engine)
     qtbot.addWidget(third)
     assert third._mode_combo.currentText() == "SSTV"  # an unknown stored mode is ignored
+
+
+def test_picking_another_satellites_thumbnail_names_it_without_the_time(tab: SstvTab) -> None:
+    from ui.sstv_tab import _ThumbnailItem
+
+    tab._arica2_panel = tab._arica2_panel or None
+    if tab._arica2_panel is None:
+        pytest.skip("ARICA-2 panel not built")
+    item = _ThumbnailItem(
+        QImage(8, 8, QImage.Format.Format_RGB32), "HADES-SA (68446) image 48\n10:58 UTC"
+    )
+    tab._history_list.addItem(item)
+    tab._on_history_clicked(item)
+    assert tab._arica2_panel._status.text().endswith("HADES-SA (68446) image 48")
+    assert "UTC" not in tab._arica2_panel._status.text()
