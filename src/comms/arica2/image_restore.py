@@ -161,6 +161,25 @@ def _is_ax25(frame: bytes) -> bool:
     )
 
 
+_JPEG_START = b"\xff\xd8"
+_JPEG_END = b"\xff\xd9"
+
+
+def picture_total(packets: dict[int, bytes]) -> int | None:
+    """How many packets make the picture, if its first and last packet are both held.
+
+    The satellite sends no picture size, so it is read from the JPEG itself: the packet
+    with the start marker (FF D8) and the one with the end marker (FF D9), which cannot
+    occur inside the data (an FF there is stuffed as FF 00). Both must be held; a marker
+    split between two packets is not seen. None while either is missing.
+    """
+    starts = [n for n, f in packets.items() if _JPEG_START in f[3:]]
+    ends = [n for n, f in packets.items() if _JPEG_END in f[3:]]
+    if not starts or not ends or min(starts) > max(ends):
+        return None
+    return max(ends) - min(starts) + 1
+
+
 @dataclass(frozen=True)
 class PictureInfo:
     """One stored picture (image set) of the ARICA-2 store."""
@@ -169,6 +188,7 @@ class PictureInfo:
     packets: int  # packets stored (the satellite also sends all-zero padding packets)
     with_data: int  # ... of which carry picture data
     updated_at: str  # ISO time of the newest packet
+    total: int | None  # packets the picture is made of (see picture_total()), None: not known
 
 
 @dataclass(frozen=True)
@@ -277,7 +297,10 @@ class ImagePacketStore:
                 (number,),
             ).fetchall()
             with_data = sum(1 for r in rows if any(bytes.fromhex(str(r[0]))[3:]))
-            result.append(PictureInfo(number, len(rows), with_data, max(str(r[1]) for r in rows)))
+            total = picture_total(self.packets_of(number))
+            result.append(
+                PictureInfo(number, len(rows), with_data, max(str(r[1]) for r in rows), total)
+            )
         return sorted(result, key=lambda p: p.updated_at, reverse=True)
 
     def delete_image(self, image_set: int) -> None:
@@ -361,6 +384,10 @@ class ImagePacketStore:
             (self.image_set,),
         ).fetchall()
         return [int(r[0]) for r in rows]
+
+    def total_of(self, image_set: int | None = None) -> int | None:
+        """Packets that picture *image_set* (the current one by default) is made of, if known."""
+        return picture_total(self.packets_of(self.image_set if image_set is None else image_set))
 
     def data_ids(self, image_set: int | None = None) -> list[int]:
         """Packet IDs of a picture (the current one by default) that carry picture data."""

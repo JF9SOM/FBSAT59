@@ -116,8 +116,8 @@ class Arica2ImagePanel(QWidget):
         shown = current if self._shown_set is None else self._shown_set
         data_ids = self._store.data_ids(shown)  # the all-zero padding packets are not counted
         parts = [
-            _("ARICA-2 image #{n}: {count} packets with picture data").format(
-                n=shown, count=len(data_ids)
+            _("ARICA-2 image #{n}: {count} / {total} packets with picture data").format(
+                n=shown, count=len(data_ids), total=self._store.total_of(shown) or "?"
             )
         ]
         if shown != current:

@@ -186,7 +186,7 @@ class SsdvStoreDialog(QDialog):
             _("ARICA-2 camera"),
             str(p.image_set),
             "–",
-            str(p.with_data),  # the padding packets are not counted
+            f"{p.with_data} / {p.total or '?'}",  # the padding packets are not counted
             format_stamp(p.updated_at),
         ]
 
