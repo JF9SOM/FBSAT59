@@ -7519,22 +7519,28 @@ deadband if retune glitches turn out to matter in practice.
 """
 
 _SDR_HW_RETUNE_MARGIN_HZ: float = 50_000.0
-"""How far the Doppler target may drift from the SDR's actual hardware
-center frequency before set_frequency() bothers physically retuning it.
+"""Minimum drift (Hz) of the Doppler target from the SDR's hardware centre
+before set_frequency() physically retunes it -- the floor of
+SdrRigAdapter._hw_retune_margin_hz().
 
-Only used once an SDRPipeline is attached (see attach_pipeline()) — that
+Only used once an SDRPipeline is attached (see attach_pipeline()) -- that
 pipeline applies the *real* Doppler tracking digitally, every call,
-regardless of this margin (see SDRPipeline.set_doppler_target()); this
-constant only governs how rarely the underlying hardware PLL gets
-touched. Realistic Doppler shift for the bands this app targets tops
-out around +-10-15 kHz, so 50 kHz of margin means the hardware is
-essentially retuned once (when tracking starts) and never again for the
-rest of a pass — mirroring how real SatNOGS ground stations park the
-SDR on one frequency for the whole pass (see SDRPipeline's docstring).
-Without an attached pipeline (e.g. briefly during connect(), before
-attach_pipeline() runs) set_frequency() falls back to the pre-existing
-deadband-gated direct retune below instead.
+regardless of the margin (see SDRPipeline.set_doppler_target()); the margin
+only governs how rarely the underlying hardware PLL gets touched.
+
+At 435 MHz the Doppler stays within +-15 kHz, so a 50 kHz margin meant the
+hardware was retuned once per pass. At 5.84 GHz (+-135 kHz) it was retuned
+several times per pass, and each retune re-locks the tuner PLL, breaking the
+phase of the sample stream (and making the HackRF's LO spike jump back to the
+signal). _hw_retune_margin_hz() therefore widens the margin with the sample
+rate so that one pass needs no retune at all. Without an attached pipeline
+(e.g. briefly during connect(), before attach_pipeline() runs) set_frequency()
+falls back to the deadband-gated direct retune instead.
 """
+
+# Share of the sample rate the tracked signal may sit away from the hardware
+# centre (anti-alias filter roll-off starts beyond it).
+_SDR_USABLE_RATE_FRACTION: float = 0.45
 
 
 class SdrRigAdapter(RigController):
@@ -7617,6 +7623,19 @@ class SdrRigAdapter(RigController):
         self._lo_offset_hz = float(lo_offset_hz)
         self._lo_offset_warned = False
 
+    def _hw_retune_margin_hz(self) -> float:
+        """How far the Doppler target may drift before the hardware is retuned.
+
+        Half of the room left in the stream once the LO offset is taken out
+        (usable half-span 0.45 x sample rate, minus |offset|), never below
+        _SDR_HW_RETUNE_MARGIN_HZ. 4 MHz with a 700 kHz offset gives 550 kHz; 2 MHz
+        gives 450 kHz -- both far more than a LEO pass's +-135 kHz at 5.84 GHz.
+        """
+        room = _SDR_USABLE_RATE_FRACTION * self._sample_rate_hz - abs(
+            self._effective_lo_offset_hz()
+        )
+        return max(_SDR_HW_RETUNE_MARGIN_HZ, 0.5 * room)
+
     def _effective_lo_offset_hz(self) -> float:
         """The LO offset to apply: 0 unless the tracked signal still fits in the stream.
 
@@ -7626,7 +7645,7 @@ class SdrRigAdapter(RigController):
         off = self._lo_offset_hz
         if off == 0.0:
             return 0.0
-        limit = 0.45 * self._sample_rate_hz
+        limit = _SDR_USABLE_RATE_FRACTION * self._sample_rate_hz
         if abs(off) > limit:
             if not self._lo_offset_warned:
                 self._lo_offset_warned = True
@@ -7775,8 +7794,8 @@ class SdrRigAdapter(RigController):
         (SDRPipeline.set_doppler_target()) on every single call — cheap, no
         hardware I/O, so tracking is exact regardless of call rate. The SDR's
         actual hardware center frequency is only touched when *freq_hz* has
-        drifted more than _SDR_HW_RETUNE_MARGIN_HZ from the last real retune
-        (essentially never within one pass), matching how real SatNOGS
+        drifted more than _hw_retune_margin_hz() from the last real retune
+        (never within one pass at the default sample rates), matching how real SatNOGS
         ground stations park the hardware for the whole pass and do all
         tracking digitally (see SDRPipeline's docstring).
 
@@ -7805,7 +7824,7 @@ class SdrRigAdapter(RigController):
 
         if self._pipeline is not None:
             if self._last_tuned_hz is None or (
-                abs(freq_hz - self._last_tuned_hz) >= _SDR_HW_RETUNE_MARGIN_HZ
+                abs(freq_hz - self._last_tuned_hz) >= self._hw_retune_margin_hz()
             ):
                 self._last_tuned_hz = freq_hz
                 # The pipeline's digital correction (target - hardware centre)

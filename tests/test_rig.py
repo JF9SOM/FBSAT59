@@ -4530,8 +4530,8 @@ class TestSdrRigAdapterDigitalDopplerTracking:
     def test_drift_beyond_margin_retunes_hardware(self) -> None:
         adapter, dev, pipeline = self._adapter_with_pipeline()
         adapter.set_frequency(435_612_000.0)
-        # 60 kHz away -- beyond _SDR_HW_RETUNE_MARGIN_HZ (50 kHz).
-        far = 435_612_000.0 + 60_000.0
+        # 600 kHz away -- beyond the margin (540 kHz at the default 2.4 MHz rate).
+        far = 435_612_000.0 + 600_000.0
         assert adapter.set_frequency(far) is True
         assert dev.writes == [435_612_000.0, far]
         assert pipeline.targets == [435_612_000.0, far]
@@ -5236,3 +5236,39 @@ class TestSdrRigAdapterLoOffset:
         adapter._pipeline = None
         adapter.set_frequency(5_840_000_000.0)
         assert dev.writes == [5_840_000_000.0]
+
+
+class TestSdrRigAdapterHwRetuneMargin:
+    """The hardware is not retuned during a pass, even at 5.84 GHz (+-135 kHz Doppler)."""
+
+    def _adapter(
+        self, rate_hz: float, lo_hz: float = 0.0
+    ) -> tuple[SdrRigAdapter, _FakeSdrDevice, _FakePipeline]:
+        adapter = SdrRigAdapter()
+        adapter.set_audio_params(sample_rate_hz=rate_hz, lo_offset_hz=lo_hz)
+        dev = _FakeSdrDevice()
+        pipeline = _FakePipeline(0.0)
+        adapter._sdr_device = dev  # type: ignore[assignment]
+        adapter._pipeline = pipeline  # type: ignore[assignment]
+        return adapter, dev, pipeline
+
+    def test_margin_scales_with_sample_rate_and_lo_offset(self) -> None:
+        assert self._adapter(4_000_000, 700_000)[0]._hw_retune_margin_hz() == 550_000
+        assert self._adapter(2_000_000)[0]._hw_retune_margin_hz() == 450_000
+        # Never below the 50 kHz floor, even at a low sample rate.
+        assert self._adapter(100_000)[0]._hw_retune_margin_hz() == 50_000
+
+    def test_whole_pass_at_5840_mhz_needs_one_retune(self) -> None:
+        adapter, dev, pipeline = self._adapter(2_000_000)
+        nominal = 5_840_000_000.0
+        # Doppler sweeps from +135 kHz (AOS) to -135 kHz (LOS).
+        for k in range(0, 271):
+            adapter.set_frequency(nominal + 135_000.0 - k * 1_000.0)
+        assert len(dev.writes) == 1
+        assert len(pipeline.targets) == 271
+
+    def test_a_large_jump_still_retunes(self) -> None:
+        adapter, dev, _pipeline = self._adapter(2_000_000)
+        adapter.set_frequency(5_840_000_000.0)
+        adapter.set_frequency(5_840_000_000.0 + 2_000_000.0)
+        assert len(dev.writes) == 2
