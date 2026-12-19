@@ -362,12 +362,12 @@ class ImagePacketStore:
         ).fetchall()
         return [int(r[0]) for r in rows]
 
-    def data_ids(self) -> list[int]:
-        """Packet IDs of the current picture whose packet carries picture data, ascending."""
+    def data_ids(self, image_set: int | None = None) -> list[int]:
+        """Packet IDs of a picture (the current one by default) that carry picture data."""
         rows = self._conn.execute(
             "SELECT packet_id, frame_hex FROM arica2_image_packets WHERE image_set = ? "
             "ORDER BY packet_id",
-            (self.image_set,),
+            (self.image_set if image_set is None else image_set,),
         ).fetchall()
         return [int(r[0]) for r in rows if carries_data(bytes.fromhex(str(r[1])))]
 

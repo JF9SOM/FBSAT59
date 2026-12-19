@@ -9625,3 +9625,8 @@ msgstr "電池電流"
 
 msgid "Cell voltage"
 msgstr "セル電圧"
+
+#: src/ui/arica2_image_panel.py
+#, python-brace-format
+msgid "(stored picture; collecting #{n})"
+msgstr "（保存済みの画像。収集中は #{n}）"

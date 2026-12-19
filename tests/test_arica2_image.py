@@ -349,3 +349,29 @@ def test_store_counts_only_packets_with_picture_data(conn: sqlite3.Connection) -
     store.add(_frame(200, fill=0x00))
     assert store.ids() == [30, 200]
     assert store.data_ids() == [30]
+
+
+def test_panel_shows_the_packet_count_of_an_opened_stored_picture(
+    qtbot: QtBot,
+    conn: sqlite3.Connection,
+    program: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from ui.arica2_image_panel import Arica2ImagePanel
+
+    monkeypatch.setattr(restore, "restore_image", lambda *a: restore.RestoreResult(None, "ok"))
+    panel = Arica2ImagePanel(conn)
+    qtbot.addWidget(panel)
+    restore.install_program(conn, _FAKE_PROGRAM.encode())
+    panel.add_frame(_frame(30))
+    panel.add_frame(_frame(31))
+    panel.add_frame(_frame(200, fill=0x00))  # padding: not counted
+    panel.start_new_image()
+    assert "#2: 0 packets" in panel._status.text()
+    panel.build_picture(1)
+    assert "#1: 2 packets" in panel._status.text()
+    assert "collecting #2" in panel._status.text()
+    panel.add_frame(_frame(5))  # a new packet: back to the picture being collected
+    assert "#2: 1 packets" in panel._status.text()
+    panel.shutdown()
