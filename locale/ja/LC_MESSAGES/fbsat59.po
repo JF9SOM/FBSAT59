@@ -9056,7 +9056,7 @@ msgid "Image program…"
 msgstr "復元プログラム…"
 
 msgid "ARICA-2 image #{n}: Image packets {count}/{total}"
-msgstr "ARICA-2 画像 #{n}: 画像パケット：{count}/{total}個"
+msgstr "ARICA-2 画像 #{n}: 画像パケット：{count}/{total} 個"
 
 msgid "image program not installed"
 msgstr "復元プログラム未インストール"

@@ -123,7 +123,7 @@ class Arica2ImagePanel(QWidget):
         data_ids = self._store.data_ids(shown)  # the all-zero padding packets are not counted
         parts = [
             _("ARICA-2 image #{n}: Image packets {count}/{total}").format(
-                n=shown, count=len(data_ids), total=self._store.total_of(shown) or "?"
+                n=shown, count=len(data_ids), total=self._store.total_of(shown) or "??"
             )
         ]
         parts.append(_("(collecting)") if shown == current else _("(stored)"))
