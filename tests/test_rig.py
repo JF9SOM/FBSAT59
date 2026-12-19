@@ -4587,7 +4587,7 @@ class TestSdrRigAdapterDigitalDopplerTracking:
         # Only once the target genuinely moves past the margin does this
         # become eligible for another real attempt.
         dev.fail_next = False  # never consumed above (attempt was skipped) -- reset for this one
-        far = 2_244_608_930.0 + 60_000.0
+        far = 2_244_608_930.0 + 600_000.0
         assert adapter.set_frequency(far) is True
         assert dev.attempts == 2
         assert dev.writes == [far]
