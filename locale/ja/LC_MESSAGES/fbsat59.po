@@ -9076,7 +9076,7 @@ msgstr "復元中…"
 msgid "no image yet — the packets with the start of the image may be missing (see Program log)"
 msgstr "まだ画像にできません — 画像の先頭部分のパケットがない可能性があります（プログラムのログを参照）"
 
-msgid "Image saved in {path}"
+msgid "Image stored in {path}"
 msgstr "画像の保存先: {path}"
 
 msgid "New image"

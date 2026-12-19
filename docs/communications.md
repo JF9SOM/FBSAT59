@@ -4944,7 +4944,7 @@ ARICA-2 の画像は要求に応じて番号付きパケット（Packet ID 1〜3
   食い違っていた。サムネイル選択で `Arica2ImagePanel.show_picture()`、復元完了時も `_shown_set` を更新し、
   上部の番号・パケット数・保存先は常に画面の画像のものになる。
 - **画面の英語表記は picture ではなく image に統一（2026-12-19）**: ARICA-2 / SSDV の画面文言（「Image packets」
-  「Image saved in …」など）と日本語 .po の msgid を picture → image に置換。コード内のコメント・識別子
+  「Image stored in …」など）と日本語 .po の msgid を picture → image に置換。コード内のコメント・識別子
   （`build_picture` 等）は変えていない。
 - **SSTV / SSDV タブは前回のモードで開く（2026-12-19）**: 以前は毎回先頭の「SSTV」で開いた（衛星の記憶は
   モードごとに `sstv_last_satellite:<モード>` にあったが、モード自体は記憶しておらず活きていなかった）。
