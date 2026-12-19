@@ -295,3 +295,15 @@ def test_panel_import_rebuilds_every_picture(
     qtbot.waitUntil(lambda: seen == [1, 2], timeout=10000)
     assert built == [1, 2]
     panel.shutdown()
+
+
+def test_import_never_adds_to_an_older_picture(conn: sqlite3.Connection) -> None:
+    store = restore.ImagePacketStore(conn)
+    store.add(_frame(30, fill=0x22))  # picture 1 holds the new data (mixed up by an old import)
+    store.select_image(2)  # "New image…"
+    outcome = store.import_timed([_at(0, _frame(30, fill=0x11)), _at(100, _frame(30, fill=0x22))])
+    assert outcome.image_sets == [2, 3]
+    assert store.packets_of(1).keys() == {30}
+    assert store.packets_of(2)[30] == _frame(30, fill=0x11)
+    assert store.packets_of(3)[30] == _frame(30, fill=0x22)
+    assert store.image_set == 3

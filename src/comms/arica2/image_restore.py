@@ -266,11 +266,13 @@ class ImagePacketStore:
         """Store the picture packets of a whole file, telling the pictures in it apart.
 
         *frames* are ``(time, frame)``, any order. The frames are grouped into passes (a
-        gap of :data:`PASS_GAP_S` starts a new one) and each pass goes, as a whole, to the
-        newest picture it does not contradict (see :func:`_contradicts`), or to a new
-        picture if it contradicts all of them. Treating the pass as the unit keeps the
-        packets of a new picture that arrive before the first one that contradicts the
-        old picture. Afterwards the picture of the newest pass is the current one.
+        gap of :data:`PASS_GAP_S` starts a new one). Each pass goes, as a whole, to the
+        picture being collected (or one this import made) if it does not contradict it
+        (see :func:`_contradicts`), otherwise to a new picture. Pictures stored earlier
+        are never added to, so one that an earlier import mixed up cannot take a pass.
+        Treating the pass as the unit keeps the packets of a new picture that arrive
+        before the first one that contradicts the old picture. Afterwards the picture of
+        the newest pass is the current one.
         """
         passes: list[list[tuple[datetime, bytes]]] = []
         for when, frame in sorted(
@@ -280,10 +282,12 @@ class ImagePacketStore:
                 passes.append([])
             passes[-1].append((when, frame))
 
-        held = {number: self.packets_of(number) for number in self.image_sets()}
+        # Only the picture being collected and the ones made by this import can take a pass:
+        # older pictures may hold a mix of pictures from an earlier import
         current = self.image_set
-        held.setdefault(current, {})
-        order = sorted(held)
+        held: dict[int, dict[int, bytes]] = {current: self.packets_of(current)}
+        usable = [current]
+        next_number = max([current, *self.image_sets()]) + 1
         found: set[tuple[int, int]] = set()
         new = 0
         used: list[int] = []
@@ -293,13 +297,14 @@ class ImagePacketStore:
                 number = packet_id(frame) or 0
                 if number not in packets or _carries_data(frame):
                     packets[number] = frame
-            # The current picture first, then the newer ones, then the older ones
-            candidates = [current, *reversed([n for n in order if n != current])]
+            # The picture the previous pass went to first, then the others, newest first
+            candidates = [current, *(n for n in reversed(usable) if n != current)]
             target = next((n for n in candidates if not _contradicts(held[n], packets)), None)
             if target is None:
-                target = max(held) + 1
+                target = next_number
+                next_number += 1
                 held[target] = {}
-                order.append(target)
+                usable.append(target)
             found.update((target, number) for number in packets)
             for number, frame in packets.items():
                 row = held[target].get(number)
