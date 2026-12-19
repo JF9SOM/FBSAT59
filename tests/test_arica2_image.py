@@ -482,3 +482,16 @@ def test_picking_a_thumbnail_makes_the_status_line_describe_that_picture(
     assert "(stored)" not in panel._status.text()
     assert "(collecting)" in panel._status.text()
     panel.shutdown()
+
+
+def test_new_image_uses_a_number_past_every_stored_picture(conn: sqlite3.Connection) -> None:
+    store = restore.ImagePacketStore(conn)
+    store.add(_frame(30))
+    store.start_new_image()
+    store.add(_frame(31))
+    store.start_new_image()
+    store.add(_frame(32))
+    store.select_image(1)  # an older picture chosen as the collecting target
+    assert store.start_new_image() == 4  # not 2, which holds another picture
+    assert store.image_set == 4
+    assert store.start_new_image() == 4  # an empty picture is not skipped

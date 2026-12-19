@@ -265,7 +265,9 @@ class ImagePacketStore:
 
     def start_new_image(self) -> int:
         """Collect the next picture from now on; earlier packets are kept."""
-        number = self.image_set + 1 if self.ids() else self.image_set
+        # One past the highest stored picture: the current one may be an older picture that
+        # was chosen as the collecting target.
+        number = max([self.image_set, *self.image_sets()]) + 1 if self.ids() else self.image_set
         _set_setting(self._conn, _IMAGE_SET_KEY, str(number))
         return number
 
