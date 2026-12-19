@@ -441,3 +441,23 @@ def test_panel_and_list_show_the_size_once_start_and_end_are_held(
     assert "#1: 2 / 128 packets" in panel._status.text()
     assert panel.store.pictures()[0].total == 128
     panel.shutdown()
+
+
+def test_picture_total_finds_a_marker_split_between_two_packets() -> None:
+    def ending(number: int, last: int) -> bytes:
+        return _frame(number)[:-1] + bytes([last])
+
+    def beginning(number: int, first: int) -> bytes:
+        return _frame(number)[:3] + bytes([first]) + _frame(number)[4:]
+
+    packets = {
+        26: ending(26, 0xFF),  # FF D8 split: FF ends packet 26 ...
+        27: beginning(27, 0xD8),  # ... and D8 begins packet 27
+        152: ending(152, 0xFF),  # FF D9 split: FF ends packet 152 ...
+        153: beginning(153, 0xD9),  # ... and D9 begins packet 153
+    }
+    assert restore.picture_total(packets) == 128
+    del packets[153]  # the second half of the end marker is not held
+    assert restore.picture_total(packets) is None
+    # FF at the end of a packet with a gap in the numbering is not a split marker
+    assert restore.picture_total({26: ending(26, 0xFF), 28: beginning(28, 0xD8)}) is None

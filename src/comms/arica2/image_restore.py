@@ -165,16 +165,35 @@ _JPEG_START = b"\xff\xd8"
 _JPEG_END = b"\xff\xd9"
 
 
+def _marker_packets(packets: dict[int, bytes], marker: bytes) -> tuple[list[int], list[int]]:
+    """The packet IDs where *marker* begins and where it ends.
+
+    The two marker bytes can be split between neighbouring packets (FF last in one, the
+    second byte first in the next), so the seam between consecutive IDs is checked too.
+    """
+    begins: list[int] = []
+    ends: list[int] = []
+    for number, frame in packets.items():
+        if marker in frame[3:]:
+            begins.append(number)
+            ends.append(number)
+        following = packets.get(number + 1)
+        if following is not None and frame[-1:] == marker[:1] and following[3:4] == marker[1:]:
+            begins.append(number)
+            ends.append(number + 1)
+    return begins, ends
+
+
 def picture_total(packets: dict[int, bytes]) -> int | None:
     """How many packets make the picture, if its first and last packet are both held.
 
     The satellite sends no picture size, so it is read from the JPEG itself: the packet
-    with the start marker (FF D8) and the one with the end marker (FF D9), which cannot
-    occur inside the data (an FF there is stuffed as FF 00). Both must be held; a marker
-    split between two packets is not seen. None while either is missing.
+    where the start marker (FF D8) begins and the one where the end marker (FF D9) ends.
+    The markers cannot occur inside the data (an FF there is stuffed as FF 00). A marker
+    split over two packets is found at the seam. None while either is missing.
     """
-    starts = [n for n, f in packets.items() if _JPEG_START in f[3:]]
-    ends = [n for n, f in packets.items() if _JPEG_END in f[3:]]
+    starts, _ = _marker_packets(packets, _JPEG_START)
+    _, ends = _marker_packets(packets, _JPEG_END)
     if not starts or not ends or min(starts) > max(ends):
         return None
     return max(ends) - min(starts) + 1
