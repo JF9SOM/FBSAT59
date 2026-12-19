@@ -4483,6 +4483,10 @@ class _FakePipeline:
     def __init__(self, effective_center_freq: float = 0.0) -> None:
         self.targets: list[float | None] = []
         self.effective_center_freq = effective_center_freq
+        self.lo_offsets: list[float] = []
+
+    def set_lo_offset(self, offset_hz: float) -> None:
+        self.lo_offsets.append(offset_hz)
 
     def set_doppler_target(self, freq_hz: float | None) -> None:
         self.targets.append(freq_hz)
@@ -5272,3 +5276,27 @@ class TestSdrRigAdapterHwRetuneMargin:
         adapter.set_frequency(5_840_000_000.0)
         adapter.set_frequency(5_840_000_000.0 + 2_000_000.0)
         assert len(dev.writes) == 2
+
+
+class TestAttachPipelineLoOffset:
+    def test_offset_is_handed_to_the_pipeline(self) -> None:
+        adapter = SdrRigAdapter()
+        adapter.set_audio_params(sample_rate_hz=4_000_000, lo_offset_hz=700_000)
+        pipeline = _FakePipeline()
+        adapter.attach_pipeline(pipeline)  # type: ignore[arg-type]
+        assert pipeline.lo_offsets == [700_000]
+
+    def test_replay_gets_no_offset(self) -> None:
+        adapter = SdrRigAdapter()
+        adapter.set_audio_params(sample_rate_hz=4_000_000, lo_offset_hz=700_000)
+        adapter._is_replay = True
+        pipeline = _FakePipeline()
+        adapter.attach_pipeline(pipeline)  # type: ignore[arg-type]
+        assert pipeline.lo_offsets == [0.0]
+
+    def test_offset_that_does_not_fit_the_rate_is_zero(self) -> None:
+        adapter = SdrRigAdapter()
+        adapter.set_audio_params(sample_rate_hz=1_000_000, lo_offset_hz=700_000)
+        pipeline = _FakePipeline()
+        adapter.attach_pipeline(pipeline)  # type: ignore[arg-type]
+        assert pipeline.lo_offsets == [0.0]

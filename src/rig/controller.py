@@ -7660,8 +7660,13 @@ class SdrRigAdapter(RigController):
         return off
 
     def attach_pipeline(self, pipeline: SDRPipeline) -> None:
-        """Attach a running SDRPipeline (set after connect succeeds)."""
+        """Attach a running SDRPipeline (set after connect succeeds).
+
+        Also hands it the LO offset for SDR Control's free tuning (not for a
+        recording replay, which has no hardware LO).
+        """
         self._pipeline = pipeline
+        pipeline.set_lo_offset(0.0 if self._is_replay else self._effective_lo_offset_hz())
 
     @property
     def is_replay(self) -> bool:

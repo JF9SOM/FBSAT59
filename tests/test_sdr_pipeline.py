@@ -44,6 +44,10 @@ class _FakeDevice:
         self.center_freq = center_freq
         self.sample_rate = sample_rate
 
+    def set_center_freq(self, freq_hz: float) -> bool:
+        self.center_freq = freq_hz
+        return True
+
 
 def _make_pipeline(
     qtbot: QtBot, center_freq: float = _HW_CF, sample_rate: float = _SAMPLE_RATE
@@ -543,3 +547,32 @@ class TestLoOffsetTracking:
         elsewhere = np.median(spec)
         assert near_zero > 50 * elsewhere
         assert near_spike > 50 * elsewhere
+
+
+class TestFreeTuneLoOffset:
+    def test_without_offset_it_is_a_plain_retune(self, qtbot: QtBot) -> None:
+        pipeline = _make_pipeline(qtbot)
+        assert pipeline.tune_free(5_840_000_000.0) is True
+        assert pipeline._device.center_freq == 5_840_000_000.0
+        assert pipeline._doppler_target_hz is None
+
+    def test_with_offset_the_lo_is_parked_off_the_signal(self, qtbot: QtBot) -> None:
+        rate = 4_000_000.0
+        pipeline = _make_pipeline(qtbot, sample_rate=rate)
+        pipeline.set_lo_offset(700_000.0)
+        assert pipeline.tune_free(5_840_000_000.0) is True
+        assert pipeline._device.center_freq == 5_840_700_000.0
+        assert pipeline.effective_center_freq == 5_840_000_000.0
+        n = 8192
+        t = np.arange(n) / rate
+        sig = np.exp(-1j * 2 * np.pi * 700_000.0 * t).astype(np.complex64)  # signal in raw stream
+        spec = np.abs(np.fft.fft(pipeline._apply_doppler_correction(sig)[2000:]))
+        freqs = np.fft.fftfreq(len(spec), 1 / rate)
+        assert abs(freqs[int(np.argmax(spec))]) < 2_000
+
+    def test_failed_retune_does_not_set_a_target(self, qtbot: QtBot) -> None:
+        pipeline = _make_pipeline(qtbot)
+        pipeline.set_lo_offset(700_000.0)
+        pipeline._device.set_center_freq = lambda f: False  # type: ignore[method-assign]
+        assert pipeline.tune_free(5_840_000_000.0) is False
+        assert pipeline._doppler_target_hz is None

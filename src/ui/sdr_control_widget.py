@@ -574,10 +574,7 @@ class SdrControlWidget(QWidget):
             return
         if self._pipeline is None:
             return
-        device = getattr(self._pipeline, "_device", None)
-        if device is None:
-            return
-        device.set_center_freq(self._manual_freq_spin.value() * 1e6)
+        self._pipeline.tune_free(self._manual_freq_spin.value() * 1e6)
 
     def _build_tune_panel(self) -> QGroupBox:
         """Build the Passband Tune group box.
@@ -734,11 +731,8 @@ class SdrControlWidget(QWidget):
             return
         if self._pipeline is None:
             return
-        device = getattr(self._pipeline, "_device", None)
-        if device is None:
-            return
         new_freq_hz = self._manual_freq_spin.value() * 1e6 + delta_hz
-        device.set_center_freq(new_freq_hz)
+        self._pipeline.tune_free(new_freq_hz)
         self._manual_freq_spin.blockSignals(True)
         self._manual_freq_spin.setValue(new_freq_hz / 1e6)
         self._manual_freq_spin.blockSignals(False)

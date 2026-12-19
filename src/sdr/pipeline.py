@@ -84,6 +84,8 @@ class SdrDeviceLike(Protocol):
     @property
     def center_freq(self) -> float: ...
 
+    def set_center_freq(self, freq_hz: float) -> bool: ...
+
     def start_stream(self) -> bool: ...
 
     def read_samples(self, num_samples: int = ...) -> np.ndarray | None: ...
@@ -179,6 +181,8 @@ class SDRPipeline(QThread):
         self._nco_phase: float = 0.0
         self._nco_freq_hz: float = 0.0
         self._last_hw_cf: float | None = None
+        # Hardware LO offset (Hz) applied by tune_free(); see set_lo_offset().
+        self._lo_offset_hz: float = 0.0
 
     # ------------------------------------------------------------------
     # Public API (safe to call from any thread)
@@ -218,6 +222,30 @@ class SDRPipeline(QThread):
         thread using whatever value is current at the start of each block.
         """
         self._doppler_target_hz = freq_hz
+
+    def set_lo_offset(self, offset_hz: float) -> None:
+        """Set the LO offset (Hz) tune_free() parks the hardware away from the signal.
+
+        Passed down by SdrRigAdapter from the SDR Settings value (0 for a
+        recording replay and when the offset does not fit the sample rate).
+        """
+        self._lo_offset_hz = float(offset_hz)
+
+    def tune_free(self, freq_hz: float) -> bool:
+        """Tune to *freq_hz* with no Doppler tracking (SDR Control's free tuning).
+
+        With an LO offset set, the hardware is parked that far above *freq_hz* and
+        the digital correction brings the signal back to 0 Hz, exactly like
+        SdrRigAdapter.set_frequency() does while tracking -- so the receiver's own
+        LO spike lands away from the signal. Without one it is a plain retune.
+        """
+        offset = self._lo_offset_hz
+        if offset == 0.0:
+            return bool(self._device.set_center_freq(freq_hz))
+        ok = bool(self._device.set_center_freq(freq_hz + offset))
+        if ok:
+            self._doppler_target_hz = freq_hz
+        return ok
 
     @property
     def effective_center_freq(self) -> float:
