@@ -82,10 +82,10 @@ class SsdvStoreDialog(QDialog):
         root = QVBoxLayout(self)
         hint = QLabel(
             _(
-                "Packets received in every SSDV mode are kept, so a picture can be built from "
+                "Packets received in every SSDV mode are kept, so an image can be built from "
                 "several passes: select it and press Build Image. New packets of the same "
-                "picture are added automatically. ARICA-2 pictures are listed too (Image ID is "
-                "its picture number)."
+                "image are added automatically. ARICA-2 images are listed too (Image ID is "
+                "its image number)."
             )
         )
         hint.setWordWrap(True)
@@ -120,10 +120,10 @@ class SsdvStoreDialog(QDialog):
         buttons.addWidget(self._build_btn)
         # Only ARICA-2 pictures: its packets carry no picture number, so the app has to be told
         # which picture new packets belong to (SSDV packets name their picture themselves).
-        self._collect_btn = QPushButton(_("Collect into this picture"))
+        self._collect_btn = QPushButton(_("Collect into this image"))
         self._collect_btn.setToolTip(
             _(
-                "ARICA-2 packets carry no picture number. Make this the picture that newly "
+                "ARICA-2 packets carry no image number. Make this the image that newly "
                 "received packets and imported files are added to."
             )
         )
@@ -235,7 +235,7 @@ class SsdvStoreDialog(QDialog):
         reply = QMessageBox.question(
             self,
             _("Delete"),
-            _("Delete the stored packets of this picture?"),
+            _("Delete the stored packets of this image?"),
         )
         if reply == QMessageBox.StandardButton.Yes:
             if kind == _KIND_ARICA2 and self._arica2_store is not None:

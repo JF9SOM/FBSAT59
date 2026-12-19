@@ -54,7 +54,7 @@ class Arica2ProgramDialog(QDialog):
         layout = QVBoxLayout(self)
         intro = QLabel(
             _(
-                "ARICA-2 camera pictures are rebuilt by a Python program published by the "
+                "ARICA-2 camera images are rebuilt by a Python program published by the "
                 "ARICA-2 team (Aoyama Gakuin University). It is not part of FBSAT59: "
                 "download it here once, and FBSAT59 runs it on the packets you receive. "
                 "No Python installation is needed.\n\n"

@@ -1952,10 +1952,10 @@ msgstr "保存済みSSDV画像"
 
 #: src/ui/ssdv_store_dialog.py:72
 msgid ""
-"Packets received in every SSDV mode are kept, so a picture can be built from "
+"Packets received in every SSDV mode are kept, so an image can be built from "
 "several passes: select it and press Build Image. New packets of the same "
-"picture are added automatically. ARICA-2 pictures are listed too (Image ID is "
-"its picture number)."
+"image are added automatically. ARICA-2 images are listed too (Image ID is "
+"its image number)."
 msgstr ""
 "すべてのSSDVモードで受信したパケットを保存しているので、複数回のパスで受信し"
 "た分から1枚の画像を作れます。画像を選んで「画像を作成」を押してください。同じ"
@@ -2007,7 +2007,7 @@ msgid "Delete"
 msgstr "削除"
 
 #: src/ui/ssdv_store_dialog.py:174
-msgid "Delete the stored packets of this picture?"
+msgid "Delete the stored packets of this image?"
 msgstr "この画像の保存済みパケットを削除しますか？"
 
 #: src/ui/copyable_text.py:46 src/ui/copyable_text.py:108
@@ -6628,7 +6628,7 @@ msgid ""
 "Receives images from amateur satellites. Pick the mode below, then the "
 "satellite in Radio Control (or the input box at the right).\n"
 "\n"
-"SSTV (analog picture over FM; Robot36 and PD120 only):\n"
+"SSTV (analog image over FM; Robot36 and PD120 only):\n"
 "  • ISS (NORAD 25544) 145.800 MHz FM — PD120 (Mode V)\n"
 "  • ISS 437.550 MHz FM — Robot36 (Mode U); events are announced at https://"
 "ariss.psnc.pl\n"
@@ -6740,7 +6740,7 @@ msgstr "📚 保存済み画像…"
 
 #: src/ui/sstv_tab.py:546
 msgid ""
-"SSDV packets of every mode are stored, so a picture can be built from "
+"SSDV packets of every mode are stored, so an image can be built from "
 "several passes."
 msgstr ""
 "すべてのモードのSSDVパケットが保存されるため、複数回のパスで受信した分から1枚"
@@ -6774,9 +6774,9 @@ msgstr "📥 CSV取込…"
 
 #: src/ui/sstv_tab.py:607
 msgid ""
-"Extract SSDV pictures from a CSV of frames downloaded from SatNOGS DB (the "
+"Extract SSDV images from a CSV of frames downloaded from SatNOGS DB (the "
 "satellite page's frame download). The packets are added to the Stored Images, "
-"or to the ARICA-2 picture while ARICA-2 is picked."
+"or to the ARICA-2 image while ARICA-2 is picked."
 msgstr ""
 "SatNOGS DB（衛星ページのフレームのダウンロード）から取得したフレームのCSVか"
 "ら、SSDV画像を取り出します。パケットは「保存済み画像」に追加されます。ARICA-2"
@@ -6854,7 +6854,7 @@ msgstr "このファイルにSSDVパケットは見つかりませんでした�
 #, python-brace-format
 msgid ""
 "{frames} frames read: {packets} valid SSDV packets ({new} new), {pictures} "
-"pictures. Select one in the list and press Build Image."
+"images. Select one in the list and press Build Image."
 msgstr ""
 "{frames}フレームを読み込みました: 有効なSSDVパケット{packets}個（新規{new}"
 "個）、画像{pictures}枚。一覧で画像を選んで「画像を作成」を押してください。"
@@ -9055,40 +9055,40 @@ msgstr "プログラムのログ"
 msgid "Image program…"
 msgstr "復元プログラム…"
 
-msgid "ARICA-2 image #{n}: picture packets {count}/{total}"
+msgid "ARICA-2 image #{n}: Image packets {count}/{total}"
 msgstr "ARICA-2 画像 #{n}: 画像パケット：{count}/{total}個"
 
 msgid "image program not installed"
 msgstr "復元プログラム未インストール"
 
-msgid "⚠ {n} packet(s) changed — if the satellite switched pictures, press New image…"
+msgid "⚠ {n} packet(s) changed — if the satellite switched images, press New image…"
 msgstr "⚠ 内容が変わったパケット {n} 個 — 衛星の画像が切り替わった場合は「新しい画像…」を押してください"
 
 msgid "ARICA-2 Image Program"
 msgstr "ARICA-2 画像復元プログラム"
 
-msgid "Rebuilding ARICA-2 pictures needs the program published by the ARICA-2 team. Open the download window now?\n\nPackets are stored either way, so the picture can be made later."
+msgid "Rebuilding ARICA-2 images needs the program published by the ARICA-2 team. Open the download window now?\n\nPackets are stored either way, so the image can be made later."
 msgstr "ARICA-2 の画像の復元には、ARICA-2 チームが公開しているプログラムが必要です。ダウンロード画面を開きますか？\n\n開かなくてもパケットは保存されるので、画像は後から作れます。"
 
 msgid "restoring…"
 msgstr "復元中…"
 
-msgid "no picture yet — the packets with the start of the image may be missing (see Program log)"
+msgid "no image yet — the packets with the start of the image may be missing (see Program log)"
 msgstr "まだ画像にできません — 画像の先頭部分のパケットがない可能性があります（プログラムのログを参照）"
 
-msgid "picture saved in {path}"
+msgid "Image saved in {path}"
 msgstr "画像の保存先: {path}"
 
 msgid "New image"
 msgstr "新しい画像"
 
-msgid "Start collecting a new picture? Packets received from now on are kept apart from the current ones."
+msgid "Start collecting a new image? Packets received from now on are kept apart from the current ones."
 msgstr "新しい画像の収集を始めますか？これ以降に受信するパケットは、現在のものと分けて保存します。"
 
 msgid "The program has not run yet."
 msgstr "プログラムはまだ実行されていません。"
 
-msgid "ARICA-2 camera pictures are rebuilt by a Python program published by the ARICA-2 team (Aoyama Gakuin University). It is not part of FBSAT59: download it here once, and FBSAT59 runs it on the packets you receive. No Python installation is needed.\n\nThe download comes from the Google Drive link on the team's page."
+msgid "ARICA-2 camera images are rebuilt by a Python program published by the ARICA-2 team (Aoyama Gakuin University). It is not part of FBSAT59: download it here once, and FBSAT59 runs it on the packets you receive. No Python installation is needed.\n\nThe download comes from the Google Drive link on the team's page."
 msgstr "ARICA-2 のカメラ画像は、ARICA-2 チーム（青山学院大学）が公開している Python プログラムで復元します。このプログラムは FBSAT59 には含まれていません。ここで一度ダウンロードすれば、受信したパケットを FBSAT59 がそのプログラムで処理します。Python のインストールは不要です。\n\nダウンロード元は、チームのページにある Google Drive のリンクです。"
 
 msgid "Download and Install"
@@ -9120,17 +9120,17 @@ msgstr "このファイルは、FBSAT59 で確認した版と異なります。F
 
 #: src/ui/sstv_tab.py
 #, python-brace-format
-msgid "No ARICA-2 picture packets were found in this file ({n} frames)."
+msgid "No ARICA-2 image packets were found in this file ({n} frames)."
 msgstr "このファイルにARICA-2の画像パケットは見つかりませんでした（{n}フレーム）。"
 
 #: src/ui/sstv_tab.py
 #, python-brace-format
-msgid "{frames} frames read: {packets} ARICA-2 picture packets ({new} new)."
+msgid "{frames} frames read: {packets} ARICA-2 image packets ({new} new)."
 msgstr "{frames}フレームを読み込み: ARICA-2の画像パケット{packets}個（うち新規{new}個）。"
 
 #: src/ui/sstv_tab.py
 #, python-brace-format
-msgid "The file holds {n} different pictures (image {sets}); each was rebuilt."
+msgid "The file holds {n} different images (image {sets}); each was rebuilt."
 msgstr "このファイルには{n}枚の別々の画像（画像{sets}）が入っていたので、それぞれ復元しました。"
 
 #: src/ui/telemetry_graph_page.py
@@ -9558,7 +9558,7 @@ msgid ""
 "Upload every received frame to the SatNOGS DB (SiDS). Shared with the\n"
 "Telemetry tab's switch. Needs a SatNOGS DB API key (API button of the\n"
 "Telemetry tab) plus your callsign and station location (File → Set QTH).\n"
-"Pasted hex, imported CSV and stored pictures are never uploaded."
+"Pasted hex, imported CSV and stored images are never uploaded."
 msgstr ""
 "受信したすべてのフレームを SatNOGS DB へ送信します（SiDS）。テレメトリー\n"
 "タブのスイッチと共通です。SatNOGS DB の API キー（テレメトリータブの API\n"
@@ -9588,11 +9588,11 @@ msgstr "音声フレーム {frames} 件を読み込み、完成したメッセ�
 msgid "{n} message(s) with missing packets were left out."
 msgstr "パケットが欠けているメッセージ {n} 件は除外しました。"
 
-msgid "{n} new picture packet(s) added."
+msgid "{n} new image packet(s) added."
 msgstr "新しい画像パケットを {n} 個追加しました。"
 
 msgid ""
-"No new picture packets in this recording — the picture shown is rebuilt "
+"No new image packets in this recording — the image shown is rebuilt "
 "from packets stored earlier."
 msgstr ""
 "この録音に新しい画像パケットはありません — 表示中の画像は以前に保存した"
@@ -9634,12 +9634,12 @@ msgid "(stored)"
 msgstr "（保存済画像）"
 
 #: src/ui/ssdv_store_dialog.py
-msgid "Collect into this picture"
+msgid "Collect into this image"
 msgstr "この画像を収集先にする"
 
 #: src/ui/ssdv_store_dialog.py
 msgid ""
-"ARICA-2 packets carry no picture number. Make this the picture that newly "
+"ARICA-2 packets carry no image number. Make this the image that newly "
 "received packets and imported files are added to."
 msgstr ""
 "ARICA-2のパケットには画像の番号がありません。新しく受信したパケットと取り込ん"

@@ -116,7 +116,7 @@ class Arica2ImagePanel(QWidget):
         shown = current if self._shown_set is None else self._shown_set
         data_ids = self._store.data_ids(shown)  # the all-zero padding packets are not counted
         parts = [
-            _("ARICA-2 image #{n}: picture packets {count}/{total}").format(
+            _("ARICA-2 image #{n}: Image packets {count}/{total}").format(
                 n=shown, count=len(data_ids), total=self._store.total_of(shown) or "?"
             )
         ]
@@ -126,7 +126,7 @@ class Arica2ImagePanel(QWidget):
         if self._changed:
             parts.append(
                 _(
-                    "⚠ {n} packet(s) changed — if the satellite switched pictures, press New image…"
+                    "⚠ {n} packet(s) changed — if the satellite switched images, press New image…"
                 ).format(n=self._changed)
             )
         if self._batch_note:
@@ -152,9 +152,9 @@ class Arica2ImagePanel(QWidget):
             self,
             _("ARICA-2 Image Program"),
             _(
-                "Rebuilding ARICA-2 pictures needs the program published by the ARICA-2 "
+                "Rebuilding ARICA-2 images needs the program published by the ARICA-2 "
                 "team. Open the download window now?\n\n"
-                "Packets are stored either way, so the picture can be made later."
+                "Packets are stored either way, so the image can be made later."
             ),
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.Yes,
@@ -194,10 +194,10 @@ class Arica2ImagePanel(QWidget):
     def end_batch(self) -> None:
         """Say how many picture packets the batch added; the picture shown may be an old one."""
         if self._gained:
-            self._batch_note = _("{n} new picture packet(s) added.").format(n=self._gained)
+            self._batch_note = _("{n} new image packet(s) added.").format(n=self._gained)
         else:
             self._batch_note = "⚠ " + _(
-                "No new picture packets in this recording — the picture shown is rebuilt "
+                "No new image packets in this recording — the image shown is rebuilt "
                 "from packets stored earlier."
             )
         self.refresh()
@@ -258,7 +258,7 @@ class Arica2ImagePanel(QWidget):
     def show_picture(self, image_set: int) -> None:
         """Make the status line describe picture *image_set* (a thumbnail was picked)."""
         self._shown_set = image_set
-        self._note = _("picture saved in {path}").format(path=self._result_dir(image_set))
+        self._note = _("Image saved in {path}").format(path=self._result_dir(image_set))
         self.refresh()
 
     def collect_into(self, image_set: int) -> None:
@@ -306,11 +306,11 @@ class Arica2ImagePanel(QWidget):
         picture = QImage(str(result.image)) if result.image is not None else QImage()
         if picture.isNull():
             self._note = _(
-                "no picture yet — the packets with the start of the image may be missing "
+                "no image yet — the packets with the start of the image may be missing "
                 "(see Program log)"
             )
         else:
-            self._note = _("picture saved in {path}").format(path=self._result_dir(image_set))
+            self._note = _("Image saved in {path}").format(path=self._result_dir(image_set))
             self._shown_set = image_set  # the status line follows the picture on screen
             self.image_restored.emit(picture, image_set)
         self.refresh()
@@ -327,7 +327,7 @@ class Arica2ImagePanel(QWidget):
             self,
             _("New image"),
             _(
-                "Start collecting a new picture? Packets received from now on are kept "
+                "Start collecting a new image? Packets received from now on are kept "
                 "apart from the current ones."
             ),
         )

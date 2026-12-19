@@ -442,7 +442,7 @@ class SstvTab(QWidget):
                 "Receives images from amateur satellites. Pick the mode below, then the "
                 "satellite in Radio Control (or the input box at the right).\n"
                 "\n"
-                "SSTV (analog picture over FM; Robot36 and PD120 only):\n"
+                "SSTV (analog image over FM; Robot36 and PD120 only):\n"
                 "  • ISS (NORAD 25544) 145.800 MHz FM — PD120 (Mode V)\n"
                 "  • ISS 437.550 MHz FM — Robot36 (Mode U); events are announced at "
                 "https://ariss.psnc.pl\n"
@@ -600,7 +600,7 @@ class SstvTab(QWidget):
                 "Upload every received frame to the SatNOGS DB (SiDS). Shared with the\n"
                 "Telemetry tab's switch. Needs a SatNOGS DB API key (API button of the\n"
                 "Telemetry tab) plus your callsign and station location (File → Set QTH).\n"
-                "Pasted hex, imported CSV and stored pictures are never uploaded."
+                "Pasted hex, imported CSV and stored images are never uploaded."
             )
         )
         self._refresh_satnogs_toggle()
@@ -615,7 +615,7 @@ class SstvTab(QWidget):
         self._stored_btn.setStyleSheet(_bottom_btn_style)
         self._stored_btn.setToolTip(
             _(
-                "SSDV packets of every mode are stored, so a picture can be built from "
+                "SSDV packets of every mode are stored, so an image can be built from "
                 "several passes."
             )
         )
@@ -676,9 +676,9 @@ class SstvTab(QWidget):
         self._import_csv_btn.setStyleSheet(_bottom_btn_style)
         self._import_csv_btn.setToolTip(
             _(
-                "Extract SSDV pictures from a CSV of frames downloaded from SatNOGS DB "
+                "Extract SSDV images from a CSV of frames downloaded from SatNOGS DB "
                 "(the satellite page's frame download). The packets are added to the "
-                "Stored Images, or to the ARICA-2 picture while ARICA-2 is picked."
+                "Stored Images, or to the ARICA-2 image while ARICA-2 is picked."
             )
         )
         self._import_csv_btn.setEnabled(self._store is not None)
@@ -1736,16 +1736,16 @@ class SstvTab(QWidget):
         outcome = panel.import_frames(frames)
         packets, new = outcome.packets, outcome.new
         if not packets:
-            message = _("No ARICA-2 picture packets were found in this file ({n} frames).").format(
+            message = _("No ARICA-2 image packets were found in this file ({n} frames).").format(
                 n=len(frames)
             )
         else:
             message = _(
-                "{frames} frames read: {packets} ARICA-2 picture packets ({new} new)."
+                "{frames} frames read: {packets} ARICA-2 image packets ({new} new)."
             ).format(frames=len(frames), packets=packets, new=new)
             if len(outcome.image_sets) > 1:
                 message += "\n" + _(
-                    "The file holds {n} different pictures (image {sets}); each was rebuilt."
+                    "The file holds {n} different images (image {sets}); each was rebuilt."
                 ).format(
                     n=len(outcome.image_sets),
                     sets=", ".join(f"#{n}" for n in outcome.image_sets),
@@ -1785,7 +1785,7 @@ class SstvTab(QWidget):
             _("Import SatNOGS CSV"),
             _(
                 "{frames} frames read: {packets} valid SSDV packets ({new} new), "
-                "{pictures} pictures. Select one in the list and press Build Image."
+                "{pictures} images. Select one in the list and press Build Image."
             ).format(
                 frames=extract.frames,
                 packets=len(extract.packets),

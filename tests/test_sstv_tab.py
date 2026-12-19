@@ -1159,10 +1159,10 @@ def test_csv_import_feeds_the_arica2_picture(
     store = tab._arica2_panel.store
     assert store.ids() == [1, 2]
     assert "2222" in store.kiss_text().replace(" ", "")  # the newest copy of packet 2
-    assert "4 frames read: 2 ARICA-2 picture packets (2 new)" in shown[0]
+    assert "4 frames read: 2 ARICA-2 image packets (2 new)" in shown[0]
     path.write_text("2026-12-05 06:24:00|0102||D\n")
     tab._on_import_csv()
-    assert "No ARICA-2 picture packets" in shown[1]
+    assert "No ARICA-2 image packets" in shown[1]
 
 
 # ------------------------------------------------- saving pictures (auto and by hand)
