@@ -4910,6 +4910,12 @@ ARICA-2 の画像は要求に応じて番号付きパケット（Packet ID 1〜3
   候補にしたため、修正前の取込で混ざった古い画像に新しい画像のパスが吸い込まれた（「New image…」を押しても
   再現。実機の DB で確認）。保存済みの過去の画像には追加しない。収集中の画像に合うパスはそこへ追加し、
   合わなければ新しい画像にする。
+- **「保存済み画像…」に ARICA-2 の画像も載せる（2026-12-19）**: 一覧は通常の SSDV のパケット保存
+  （`SsdvPacketStore`）だけを見ており、ARICA-2 は別のテーブル（`arica2_image_packets`、`image_set` ごと）なので
+  載らなかった（画像履歴は再起動で消えるため、過去の画像を選んで開く手段もなかった）。`SsdvStoreDialog` が
+  `arica2_store` を受け取り、`ImagePacketStore.pictures()` の各画像を「ARICA-2カメラ」の行（画像 ID＝画像の番号、
+  パケット数は保存数/325）として並べる。「画像を作成」は `arica2_build_requested` →
+  `Arica2ImagePanel.build_picture()` でその画像を復元して表示し、「削除」は `delete_image()`。
 - **SSTV / SSDV タブは前回のモードで開く（2026-12-19）**: 以前は毎回先頭の「SSTV」で開いた（衛星の記憶は
   モードごとに `sstv_last_satellite:<モード>` にあったが、モード自体は記憶しておらず活きていなかった）。
   `_on_mode_changed()` が `app_settings` の `sstv_last_mode` へ保存し、`__init__` の最後で保存値（コンボに

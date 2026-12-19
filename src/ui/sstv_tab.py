@@ -1660,8 +1660,16 @@ class SstvTab(QWidget):
             return
         from ui.ssdv_store_dialog import SsdvStoreDialog
 
-        dialog = SsdvStoreDialog(self._store, self._satellite_name, self)
+        panel = self._arica2_panel
+        dialog = SsdvStoreDialog(
+            self._store,
+            self._satellite_name,
+            self,
+            arica2_store=panel.store if panel is not None else None,
+        )
         dialog.build_requested.connect(self._on_build_stored)
+        if panel is not None:
+            dialog.arica2_build_requested.connect(panel.build_picture)
         dialog.exec()
 
     def _on_build_stored(self, group_id: int) -> None:

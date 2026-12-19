@@ -237,6 +237,14 @@ class Arica2ImagePanel(QWidget):
         if self._worker is None:
             self._restore_next()
 
+    def build_picture(self, image_set: int) -> None:
+        """Rebuild stored picture *image_set* (from the Stored Images list)."""
+        if not restore.is_ready(self._conn):
+            self.open_program_dialog()  # restores the current picture by itself once installed
+            return
+        self._note = _("restoring…")
+        self.restore_pictures([image_set])
+
     def _restore_next(self) -> None:
         """Start the next queued picture that holds packets."""
         while self._queue:

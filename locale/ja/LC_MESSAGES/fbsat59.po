@@ -1954,11 +1954,17 @@ msgstr "保存済みSSDV画像"
 msgid ""
 "Packets received in every SSDV mode are kept, so a picture can be built from "
 "several passes: select it and press Build Image. New packets of the same "
-"picture are added automatically."
+"picture are added automatically. ARICA-2 pictures are listed too (Image ID is "
+"its picture number)."
 msgstr ""
 "すべてのSSDVモードで受信したパケットを保存しているので、複数回のパスで受信し"
 "た分から1枚の画像を作れます。画像を選んで「画像を作成」を押してください。同じ"
-"画像の新しいパケットは自動で追加されます。"
+"画像の新しいパケットは自動で追加されます。ARICA-2の画像も表示されます（画像ID"
+"は画像の番号）。"
+
+#: src/ui/ssdv_store_dialog.py
+msgid "ARICA-2 camera"
+msgstr "ARICA-2カメラ"
 
 #: src/ui/ssdv_store_dialog.py:85
 msgid "Format"

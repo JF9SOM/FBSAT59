@@ -11,6 +11,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
+from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QImage
 from pytestqt.qtbot import QtBot
 
@@ -307,3 +308,36 @@ def test_import_never_adds_to_an_older_picture(conn: sqlite3.Connection) -> None
     assert store.packets_of(2)[30] == _frame(30, fill=0x11)
     assert store.packets_of(3)[30] == _frame(30, fill=0x22)
     assert store.image_set == 3
+
+
+def test_store_lists_and_deletes_pictures(conn: sqlite3.Connection) -> None:
+    store = restore.ImagePacketStore(conn)
+    store.add(_frame(30, fill=0x11))
+    store.add(_frame(200, fill=0x00))  # padding: stored, but no picture data
+    store.select_image(2)
+    store.add(_frame(30, fill=0x22))
+    pictures = store.pictures()
+    assert [(p.image_set, p.packets, p.with_data) for p in pictures] == [(2, 1, 1), (1, 2, 1)]
+    store.delete_image(2)
+    assert store.image_sets() == [1]
+
+
+def test_stored_images_dialog_lists_and_builds_arica2_pictures(
+    qtbot: QtBot, conn: sqlite3.Connection
+) -> None:
+    from comms.sstv.packet_store import SsdvPacketStore
+    from ui.ssdv_store_dialog import SsdvStoreDialog
+
+    store = restore.ImagePacketStore(conn)
+    store.add(_frame(30))
+    store.select_image(2)
+    store.add(_frame(31))
+    dialog = SsdvStoreDialog(SsdvPacketStore(conn), lambda n: "ARICA-2", arica2_store=store)
+    qtbot.addWidget(dialog)
+    assert dialog._table.rowCount() == 2
+    assert [dialog._table.item(r, 1).text() for r in range(2)] == ["ARICA-2 camera"] * 2
+    dialog._table.sortItems(2, Qt.SortOrder.AscendingOrder)
+    dialog._table.selectRow(1)
+    with qtbot.waitSignal(dialog.arica2_build_requested) as blocker:
+        dialog._on_build()
+    assert blocker.args == [2]

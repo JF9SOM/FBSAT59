@@ -162,6 +162,16 @@ def _is_ax25(frame: bytes) -> bool:
 
 
 @dataclass(frozen=True)
+class PictureInfo:
+    """One stored picture (image set) of the ARICA-2 store."""
+
+    image_set: int
+    packets: int  # packets stored (the satellite also sends all-zero padding packets)
+    with_data: int  # ... of which carry picture data
+    updated_at: str  # ISO time of the newest packet
+
+
+@dataclass(frozen=True)
 class ImportOutcome:
     """What :meth:`ImagePacketStore.import_timed` did with a file's frames."""
 
@@ -257,6 +267,23 @@ class ImagePacketStore:
             (image_set,),
         ).fetchall()
         return {int(r[0]): bytes.fromhex(str(r[1])) for r in rows}
+
+    def pictures(self) -> list[PictureInfo]:
+        """The stored pictures, newest first."""
+        result = []
+        for number in self.image_sets():
+            rows = self._conn.execute(
+                "SELECT frame_hex, received_at FROM arica2_image_packets WHERE image_set = ?",
+                (number,),
+            ).fetchall()
+            with_data = sum(1 for r in rows if any(bytes.fromhex(str(r[0]))[3:]))
+            result.append(PictureInfo(number, len(rows), with_data, max(str(r[1]) for r in rows)))
+        return sorted(result, key=lambda p: p.updated_at, reverse=True)
+
+    def delete_image(self, image_set: int) -> None:
+        """Forget the packets of picture *image_set*."""
+        self._conn.execute("DELETE FROM arica2_image_packets WHERE image_set = ?", (image_set,))
+        self._conn.commit()
 
     def select_image(self, image_set: int) -> None:
         """Make *image_set* the picture that new packets are added to."""
