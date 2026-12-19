@@ -520,3 +520,26 @@ class TestBurstTimeReference:
         assert rows[0].time_s >= 0.0
         assert rows[1].time_s > rows[0].time_s
         assert rows[2].time_s > rows[1].time_s
+
+
+class TestLoOffsetTracking:
+    def test_signal_lands_at_zero_and_lo_spike_at_plus_offset(self, qtbot: QtBot) -> None:
+        """With the LO parked 700 kHz above the target, the target is at -700 kHz in the
+        raw stream and lands at 0 Hz; the LO leakage (raw DC) moves to +700 kHz."""
+        lo_offset = 700_000.0
+        rate = 4_000_000.0
+        target = 5_840_000_000.0
+        pipeline = _make_pipeline(qtbot, center_freq=target + lo_offset, sample_rate=rate)
+        pipeline.set_doppler_target(target)
+        n = 8192
+        t = np.arange(n) / rate
+        sig = np.exp(-1j * 2 * np.pi * lo_offset * t)  # at the target: -700 kHz raw
+        spike = 2.0 * np.ones(n)  # LO leakage: DC in the raw stream
+        corrected = pipeline._apply_doppler_correction((sig + spike).astype(np.complex64))
+        spec = np.abs(np.fft.fft(corrected[2000:]))
+        freqs = np.fft.fftfreq(len(spec), 1 / rate)
+        near_zero = spec[np.abs(freqs) < 2_000].max()
+        near_spike = spec[np.abs(freqs - 700_000) < 2_000].max()
+        elsewhere = np.median(spec)
+        assert near_zero > 50 * elsewhere
+        assert near_spike > 50 * elsewhere

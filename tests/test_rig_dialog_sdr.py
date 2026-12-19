@@ -235,3 +235,13 @@ def test_serial_row_rehidden_on_windows_when_switching_devices(
     assert _serial_row_visible(panel)
     panel._on_device_selected(1)
     assert not _serial_row_visible(panel)
+
+
+def test_lo_offset_and_4mhz_rate_round_trip(panel: rig_dialog._SdrSettingsPanel) -> None:
+    panel.load({"sample_rate_hz": 4_000_000, "lo_offset_hz": 700_000})
+    assert panel._lo_offset_spin.value() == 700
+    saved = panel.save()
+    assert saved["lo_offset_hz"] == 700_000
+    assert saved["sample_rate_hz"] == 4_000_000
+    panel.load({})
+    assert panel.save()["lo_offset_hz"] == 0

@@ -5197,3 +5197,42 @@ class TestConnectWaitsForPortLock:
         finally:
             if not released:
                 ctrl._port_lock.release()
+
+
+class TestSdrRigAdapterLoOffset:
+    """LO offset: the hardware is parked off the signal, the pipeline target stays on it."""
+
+    def _adapter(
+        self, lo_hz: float, rate_hz: float = 4_000_000
+    ) -> tuple[SdrRigAdapter, _FakeSdrDevice, _FakePipeline]:
+        adapter = SdrRigAdapter()
+        adapter.set_audio_params(sample_rate_hz=rate_hz, lo_offset_hz=lo_hz)
+        dev = _FakeSdrDevice()
+        pipeline = _FakePipeline(0.0)
+        adapter._sdr_device = dev  # type: ignore[assignment]
+        adapter._pipeline = pipeline  # type: ignore[assignment]
+        return adapter, dev, pipeline
+
+    def test_hardware_is_tuned_above_the_signal_but_target_is_the_signal(self) -> None:
+        adapter, dev, pipeline = self._adapter(700_000)
+        assert adapter.set_frequency(5_840_000_000.0) is True
+        assert dev.writes == [5_840_700_000.0]
+        assert pipeline.targets == [5_840_000_000.0]
+
+    def test_zero_offset_is_unchanged(self) -> None:
+        adapter, dev, _pipeline = self._adapter(0)
+        adapter.set_frequency(5_840_000_000.0)
+        assert dev.writes == [5_840_000_000.0]
+
+    def test_offset_too_large_for_the_sample_rate_is_ignored(self) -> None:
+        # 0.45 x 2 MHz = 900 kHz, so 1 MHz does not fit.
+        adapter, dev, _pipeline = self._adapter(1_000_000, rate_hz=2_000_000)
+        adapter.set_frequency(5_840_000_000.0)
+        assert dev.writes == [5_840_000_000.0]
+
+    def test_without_a_pipeline_the_offset_is_not_applied(self) -> None:
+        # No digital correction to take it out again, so the LO must sit on the signal.
+        adapter, dev, _pipeline = self._adapter(700_000)
+        adapter._pipeline = None
+        adapter.set_frequency(5_840_000_000.0)
+        assert dev.writes == [5_840_000_000.0]

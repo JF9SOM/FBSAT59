@@ -7562,6 +7562,9 @@ class SdrRigAdapter(RigController):
         self._gain_auto: bool = True
         self._gain_db: float = 40.0
         self._bias_tee: bool = False
+        # Hardware LO offset (Hz) -- see set_audio_params().
+        self._lo_offset_hz: float = 0.0
+        self._lo_offset_warned: bool = False
         # Retune deadband state -- see _SDR_RETUNE_DEADBAND_HZ.
         self._retune_deadband_hz: float = _SDR_RETUNE_DEADBAND_HZ
         self._last_tuned_hz: float | None = None
@@ -7597,13 +7600,45 @@ class SdrRigAdapter(RigController):
         gain_auto: bool = True,
         gain_db: float = 40.0,
         bias_tee: bool = False,
+        lo_offset_hz: float = 0.0,
     ) -> None:
-        """Store sample rate, PPM correction, gain and Bias-T settings applied on connect()."""
+        """Store sample rate, PPM correction, gain, Bias-T and LO offset applied on connect().
+
+        *lo_offset_hz* parks the hardware LO that far above the tracked signal
+        (the digital Doppler correction removes the offset again), so the
+        receiver's own LO-leakage / DC spike, which sits at the LO, lands that
+        far from the signal instead of on top of it. 0 disables it.
+        """
         self._sample_rate_hz = sample_rate_hz
         self._ppm = ppm
         self._gain_auto = gain_auto
         self._gain_db = gain_db
         self._bias_tee = bias_tee
+        self._lo_offset_hz = float(lo_offset_hz)
+        self._lo_offset_warned = False
+
+    def _effective_lo_offset_hz(self) -> float:
+        """The LO offset to apply: 0 unless the tracked signal still fits in the stream.
+
+        The signal ends up at -offset in the raw stream, so the offset must stay
+        well inside +-sample_rate/2 (the anti-alias filter rolls off near the edge).
+        """
+        off = self._lo_offset_hz
+        if off == 0.0:
+            return 0.0
+        limit = 0.45 * self._sample_rate_hz
+        if abs(off) > limit:
+            if not self._lo_offset_warned:
+                self._lo_offset_warned = True
+                logger.warning(
+                    "SDR LO offset %.0f Hz ignored: it must be within %.0f Hz "
+                    "(0.45 x the %.0f Hz sample rate)",
+                    off,
+                    limit,
+                    self._sample_rate_hz,
+                )
+            return 0.0
+        return off
 
     def attach_pipeline(self, pipeline: SDRPipeline) -> None:
         """Attach a running SDRPipeline (set after connect succeeds)."""
@@ -7773,7 +7808,9 @@ class SdrRigAdapter(RigController):
                 abs(freq_hz - self._last_tuned_hz) >= _SDR_HW_RETUNE_MARGIN_HZ
             ):
                 self._last_tuned_hz = freq_hz
-                if not self._sdr_device.set_center_freq(freq_hz):
+                # The pipeline's digital correction (target - hardware centre)
+                # takes the LO offset out again, so the signal still lands at 0 Hz.
+                if not self._sdr_device.set_center_freq(freq_hz + self._effective_lo_offset_hz()):
                     return False
             self._pipeline.set_doppler_target(freq_hz)
             return True

@@ -8582,6 +8582,7 @@ class MainWindow(QMainWindow):
             gain_auto=bool(sdr_cfg.get("gain_auto", True)),
             gain_db=float(sdr_cfg.get("gain_db") or 40.0),
             bias_tee=bool(sdr_cfg.get("bias_tee", False)),
+            lo_offset_hz=float(sdr_cfg.get("lo_offset_hz") or 0.0),
         )
         return adapter
 

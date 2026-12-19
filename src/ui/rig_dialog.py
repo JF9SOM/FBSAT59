@@ -986,6 +986,7 @@ class _SdrSettingsPanel(QWidget):
         ("2.0 MHz", 2_000_000),
         ("2.4 MHz", 2_400_000),
         ("3.2 MHz", 3_200_000),
+        ("4.0 MHz", 4_000_000),
     ]
 
     # Overall RX gain ceiling (dB) for drivers whose real range exceeds the
@@ -1200,6 +1201,22 @@ class _SdrSettingsPanel(QWidget):
 
         self._bias_tee_chk = QCheckBox(_("Enable Bias-T (powers external LNA via antenna port)"))
         cfg_form.addRow("", self._bias_tee_chk)
+
+        self._lo_offset_spin = QSpinBox()
+        self._lo_offset_spin.setRange(-2000, 2000)
+        self._lo_offset_spin.setSingleStep(50)
+        self._lo_offset_spin.setValue(0)
+        self._lo_offset_spin.setSuffix(" kHz")
+        self._lo_offset_spin.setToolTip(
+            _(
+                "Parks the receiver's local oscillator this far from the tracked signal, so its\n"
+                "own LO-leakage spike (strong on zero-IF SDRs such as HackRF) lands away from the\n"
+                "signal instead of on it. Used while Autotrack / Doppler tracking is active.\n"
+                "Needs a sample rate high enough to hold the signal: keep |offset| below\n"
+                "0.45 x sample rate (e.g. 700 kHz at 4.0 MHz). 0 = off."
+            )
+        )
+        cfg_form.addRow(_("LO Offset:"), self._lo_offset_spin)
 
         layout.addWidget(cfg_group)
 
@@ -1791,6 +1808,9 @@ class _SdrSettingsPanel(QWidget):
             "device_label": self._dev_combo.currentText(),
             "sample_rate_hz": rate_hz,
             "ppm": self._ppm_spin.value() if hasattr(self, "_ppm_spin") else 0,
+            "lo_offset_hz": (
+                self._lo_offset_spin.value() * 1000 if hasattr(self, "_lo_offset_spin") else 0
+            ),
             "gain_auto": self._gain_auto_rb.isChecked() if hasattr(self, "_gain_auto_rb") else True,
             "gain_db": self._gain_spin.value() if hasattr(self, "_gain_spin") else 40,
             # The device's own real gain ceiling, if query_remote_host()
@@ -1824,6 +1844,9 @@ class _SdrSettingsPanel(QWidget):
                 break
 
         self._ppm_spin.setValue(int(data.get("ppm") or 0))  # type: ignore[call-overload]
+        self._lo_offset_spin.setValue(
+            round(float(data.get("lo_offset_hz") or 0) / 1000)  # type: ignore[arg-type]
+        )
 
         gain_auto = bool(data.get("gain_auto", True))
         # setChecked(True) on the button that should end up checked, not
