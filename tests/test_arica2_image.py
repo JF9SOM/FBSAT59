@@ -461,3 +461,22 @@ def test_picture_total_finds_a_marker_split_between_two_packets() -> None:
     assert restore.picture_total(packets) is None
     # FF at the end of a packet with a gap in the numbering is not a split marker
     assert restore.picture_total({26: ending(26, 0xFF), 28: beginning(28, 0xD8)}) is None
+
+
+def test_picking_a_thumbnail_makes_the_status_line_describe_that_picture(
+    qtbot: QtBot, conn: sqlite3.Connection
+) -> None:
+    from ui.arica2_image_panel import Arica2ImagePanel
+
+    panel = Arica2ImagePanel(conn)
+    qtbot.addWidget(panel)
+    panel.add_frame(_marked(26, b"\xff\xd8"))
+    panel.add_frame(_marked(153, b"\xff\xd9"))
+    panel.start_new_image()
+    panel.add_frame(_frame(5))
+    panel.show_picture(1)
+    assert "#1: picture packets 2/128" in panel._status.text()
+    panel.show_picture(2)
+    assert "#2: picture packets 1/?" in panel._status.text()
+    assert "collecting" not in panel._status.text()
+    panel.shutdown()

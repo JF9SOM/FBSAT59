@@ -256,6 +256,12 @@ class Arica2ImagePanel(QWidget):
         self._shown_set = image_set
         self.restore_pictures([image_set])
 
+    def show_picture(self, image_set: int) -> None:
+        """Make the status line describe picture *image_set* (a thumbnail was picked)."""
+        self._shown_set = image_set
+        self._note = _("picture saved in {path}").format(path=self._result_dir(image_set))
+        self.refresh()
+
     def collect_into(self, image_set: int) -> None:
         """Add the packets received from now on (and imported files) to picture *image_set*."""
         self._timer.stop()
@@ -306,6 +312,7 @@ class Arica2ImagePanel(QWidget):
             )
         else:
             self._note = _("picture saved in {path}").format(path=self._result_dir(image_set))
+            self._shown_set = image_set  # the status line follows the picture on screen
             self.image_restored.emit(picture, image_set)
         self.refresh()
         if self._run_again:

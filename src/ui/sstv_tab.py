@@ -148,6 +148,7 @@ class _ThumbnailItem(QListWidgetItem):
         )
         from PySide6.QtGui import QIcon
 
+        self.arica2_set: int | None = None  # ARICA-2 picture number, if it is one
         self.setIcon(QIcon(QPixmap.fromImage(thumb)))
         self.setText(label)
         self.setSizeHint(
@@ -997,6 +998,7 @@ class SstvTab(QWidget):
             if row >= 0:
                 self._history_list.takeItem(row)
         item = _ThumbnailItem(picture, f"ARICA-2\n#{image_set}")
+        item.arica2_set = image_set
         self._history_list.addItem(item)
         self._arica2_items[image_set] = item
 
@@ -2326,6 +2328,8 @@ class SstvTab(QWidget):
         if not isinstance(item, _ThumbnailItem):
             return
         self._current_image = item.full_image
+        if item.arica2_set is not None and self._arica2_panel is not None:
+            self._arica2_panel.show_picture(item.arica2_set)  # the status line follows the picture
         pix = QPixmap.fromImage(item.full_image).scaled(
             self._image_label.width(),
             self._image_label.height(),
