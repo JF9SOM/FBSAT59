@@ -1660,3 +1660,34 @@ def test_fast_decoded_frames_carry_the_recording_time(
     job.decoded.emit(60.0, 1.0, 1)
     assert len(uploader.sent) == 1
     assert "not sent to SatNOGS" in tab._decode_progress_label.text()
+
+
+def test_the_mode_and_satellite_are_restored_at_the_next_launch(
+    qtbot: QtBot,
+    conn: sqlite3.Connection,
+    rc: _FakeRadioControl,
+    engine: _FakeEngine,
+) -> None:
+    conn.execute("CREATE TABLE satellites (norad_cat_id INTEGER, name TEXT)")
+    conn.execute(
+        "CREATE TABLE transmitters (norad_cat_id INTEGER, description TEXT, mode TEXT, "
+        "downlink_low INTEGER, alive INTEGER)"
+    )
+    conn.execute("INSERT INTO satellites VALUES (68796, 'ARICA-2')")
+    first = SstvTab(conn, rc, aprs_engine=engine)
+    qtbot.addWidget(first)
+    assert first._mode_combo.currentText() == "SSTV"  # nothing stored yet
+    first._mode_combo.setCurrentText("SSDV (AX.25)")
+    first._sat_combo.setCurrentIndex(first._sat_combo.findData(68796))
+    first._stop_ssdv()
+    first._stop_decoder()
+
+    second = SstvTab(conn, rc, aprs_engine=engine)
+    qtbot.addWidget(second)
+    assert second._mode_combo.currentText() == "SSDV (AX.25)"
+    assert second._sat_combo.currentData() == 68796
+
+    conn.execute("UPDATE app_settings SET value = 'gone' WHERE key = 'sstv_last_mode'")
+    third = SstvTab(conn, rc, aprs_engine=engine)
+    qtbot.addWidget(third)
+    assert third._mode_combo.currentText() == "SSTV"  # an unknown stored mode is ignored

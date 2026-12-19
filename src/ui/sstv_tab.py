@@ -123,6 +123,8 @@ _ARICA2_NORAD = 68796  # ARICA-2
 _ALWAYS_LISTED_NORADS = (_FSK_SSDV_NORAD, _GR_SSDV_NORAD, _GEOSCAN_SSDV_NORAD)
 # app_settings key of the satellite picked last (restored at the next launch)
 _LAST_SAT_KEY = "sstv_last_satellite"
+# app_settings key of the mode used last (restored at the next launch)
+_LAST_MODE_KEY = "sstv_last_mode"
 # app_settings key of the Speed choice (Normal / Fast) for IQ recordings
 _DECODE_SPEED_KEY = "sstv_decode_speed"
 # The same frame received within this time is one reception (a recording decoded again)
@@ -345,9 +347,14 @@ class SstvTab(QWidget):
         self._setup_ui()
         self._wire_radio_signals()
         self._refresh_input_source()
-        # SSTV is the mode shown at start: listen right away (it used to start only after
+        # Open in the mode used last time (switching starts that mode's reception, as a click
+        # on the combo does); otherwise SSTV: listen right away (it used to start only after
         # switching to SSDV and back, so a freshly opened tab never received anything)
-        self._start_decoder()
+        last_mode = self._load_last_mode()
+        if last_mode and last_mode != self._mode_combo.currentText():
+            self._mode_combo.setCurrentText(last_mode)
+        else:
+            self._start_decoder()
 
     # ------------------------------------------------------------------ #
     # UI construction
@@ -891,6 +898,30 @@ class SstvTab(QWidget):
         if idx >= 0:
             self._sat_combo.setCurrentIndex(idx)
         self._sat_combo.blockSignals(False)
+
+    def _load_last_mode(self) -> str:
+        """The mode used last time if the combo still offers it, else an empty string."""
+        if not hasattr(self._conn, "execute"):
+            return ""
+        with contextlib.suppress(Exception):
+            row = self._conn.execute(
+                "SELECT value FROM app_settings WHERE key = ?", (_LAST_MODE_KEY,)
+            ).fetchone()
+            if row and self._mode_combo.findText(str(row["value"])) >= 0:
+                return str(row["value"])
+        return ""
+
+    def _save_last_mode(self, mode: str) -> None:
+        """Remember the mode for the next launch."""
+        if not hasattr(self._conn, "execute"):
+            return
+        with contextlib.suppress(Exception):
+            self._conn.execute(
+                "INSERT OR REPLACE INTO app_settings (key, value, updated_at) "
+                "VALUES (?, ?, CURRENT_TIMESTAMP)",
+                (_LAST_MODE_KEY, mode),
+            )
+            self._conn.commit()
 
     def _load_last_satellite(self, mode: str) -> int:
         """The satellite picked last time in *mode* (0: none)."""
@@ -1942,6 +1973,7 @@ class SstvTab(QWidget):
 
     def _on_mode_changed(self, mode_text: str) -> None:
         """Switch between the SSTV, SSDV (AX.25), SSDV (CCSDS BPSK 9k6) and SSDV (2FSK) decoders."""
+        self._save_last_mode(mode_text)
         self._stop_decoder()
         self._stop_ssdv()
         self._decode_progress_label.clear()  # belongs to the previous mode
