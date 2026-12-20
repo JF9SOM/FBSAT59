@@ -1764,3 +1764,13 @@ def test_built_thumbnail_is_captioned_with_the_short_name(tab: SstvTab) -> None:
     item = tab._history_list.item(tab._history_list.count() - 1)
     assert item.text().split("\n")[0] == "HADES-SA #48"
     assert "HADES-SA (68446) image 48" in item.toolTip()
+
+
+def test_arica2_thumbnail_has_a_one_line_caption_and_a_tooltip(tab: SstvTab) -> None:
+    from PySide6.QtGui import QImage
+
+    img = QImage(8, 8, QImage.Format.Format_RGB32)
+    tab._on_arica2_image(img, 7)
+    item = tab._history_list.item(tab._history_list.count() - 1)
+    assert item.text() == "ARICA-2 #7"  # a second line would not fit and would elide this one
+    assert item.toolTip() == "ARICA-2 image #7"

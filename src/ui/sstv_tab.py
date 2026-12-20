@@ -1012,7 +1012,9 @@ class SstvTab(QWidget):
             row = self._history_list.row(old)
             if row >= 0:
                 self._history_list.takeItem(row)
-        item = _ThumbnailItem(picture, f"ARICA-2\n#{image_set}")
+        # One line: only the first line of a thumbnail caption has room.
+        item = _ThumbnailItem(picture, f"ARICA-2 #{image_set}")
+        item.setToolTip(f"ARICA-2 image #{image_set}")
         item.arica2_set = image_set
         self._history_list.addItem(item)
         self._arica2_items[image_set] = item
