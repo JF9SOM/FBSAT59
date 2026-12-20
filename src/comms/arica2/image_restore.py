@@ -190,13 +190,18 @@ def picture_total(packets: dict[int, bytes]) -> int | None:
     The satellite sends no picture size, so it is read from the JPEG itself: the packet
     where the start marker (FF D8) begins and the one where the end marker (FF D9) ends.
     The markers cannot occur inside the data (an FF there is stuffed as FF 00). A marker
-    split over two packets is found at the seam. None while either is missing.
+    split over two packets is found at the seam. None while either is missing. A picture
+    whose start ID is above its end ID wraps from the last ID to 1 (the size counts both).
     """
     starts, _ = _marker_packets(packets, _JPEG_START)
     _, ends = _marker_packets(packets, _JPEG_END)
-    if not starts or not ends or min(starts) > max(ends):
+    if not starts or not ends:
         return None
-    return max(ends) - min(starts) + 1
+    first, last = min(starts), max(ends)
+    if first <= last:
+        return last - first + 1
+    # The picture starts late in the ID range and wraps from the last ID back to 1.
+    return PACKETS_PER_IMAGE - first + 1 + last
 
 
 @dataclass(frozen=True)

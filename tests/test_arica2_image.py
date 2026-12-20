@@ -429,6 +429,14 @@ def test_picture_total_comes_from_the_jpeg_start_and_end_markers() -> None:
     assert restore.picture_total({}) is None
 
 
+def test_picture_total_counts_a_picture_that_wraps_past_the_last_id() -> None:
+    start, end = _marked(285, b"\xff\xd8"), _marked(64, b"\xff\xd9")
+    # IDs 285..325 and 1..64: 41 + 64 packets.
+    assert restore.picture_total({285: start, 64: end, 300: _frame(300)}) == 105
+    assert restore.picture_total({64: end, 300: _frame(300)}) is None  # no start yet
+    assert restore.picture_total({285: start, 300: _frame(300)}) is None  # no end yet
+
+
 def test_panel_and_list_show_the_size_once_start_and_end_are_held(
     qtbot: QtBot, conn: sqlite3.Connection
 ) -> None:
