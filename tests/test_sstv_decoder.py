@@ -382,3 +382,38 @@ def test_a_mismatched_sample_rate_does_not_decode_a_picture() -> None:
     if run.images:
         ref = np.asarray(pattern(320, 240), dtype=float)
         assert psnr(to_array(run.images[0][0]), ref) < 20.0
+
+
+# --------------------------------------------------------------------------
+# Weak signals: start from the line periodicity
+# --------------------------------------------------------------------------
+
+
+def _smoothed_luma(img: np.ndarray) -> np.ndarray:
+    from scipy import ndimage
+
+    luma: np.ndarray = ndimage.uniform_filter(img.mean(axis=2), size=(9, 9))
+    return luma
+
+
+def test_a_signal_too_weak_for_vis_and_single_pulses_starts_from_the_line_periodicity() -> None:
+    """-8 dB audio SNR, recording starts after the header: only the folded sync dip is left."""
+    rate = 48000
+    audio = sstv_audio("Robot36", rate)[int((0.7 + _HEADER_S) * rate) :]
+    run = Run(add_noise(audio, -8.0), rate)
+    assert run.modes == ["Robot36"]
+    assert len(run.images) == 1
+    got = _smoothed_luma(to_array(run.images[0][0]))
+    ref = _smoothed_luma(np.asarray(pattern(320, 240), dtype=float)[:, :, :3])
+    # the picture is in the right place (not rolled sideways or up): high correlation
+    assert float(np.corrcoef(got.ravel(), ref.ravel())[0, 1]) > 0.5
+
+
+def test_a_steady_tone_never_produces_an_image() -> None:
+    """A carrier tone has no line structure to fold."""
+    rate = 48000
+    t = np.arange(40 * rate) / rate
+    tone = (0.5 * np.sin(2 * np.pi * 1900.0 * t)).astype(np.float32)
+    run = Run(add_noise(tone, 3.0), rate)
+    assert run.images == []
+    assert run.modes == []

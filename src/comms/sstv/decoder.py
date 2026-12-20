@@ -117,6 +117,35 @@ _CHROMA_MIN_GAIN = 0.3
 # Weak-signal sync search (see SstvDecoder._locate_sync_weak)
 _WEAK_SYNC_MAX_MEAN_HZ = 1400.0  # a 1200 Hz pulse in noise; black picture is 1500 Hz
 _WEAK_SYNC_MAX_SHIFT_MS = 4.0  # sound-card clocks drift far less than this per line
+# Weak-signal image start (see SstvDecoder._find_periodic_start): when neither a VIS header nor a
+# train of clean sync pulses can be read, the audio frequency is folded at the line period and a
+# periodic sync dip that stands out of the noise starts the image.
+_PERIODIC_WINDOW_S = 10.0  # audio kept (and searched) while idle
+_PERIODIC_INTERVAL_S = 1.0  # how often the search runs
+_PERIODIC_BIN_MS = 0.5
+_PERIODIC_PERIOD_SPAN = 0.004  # line period searched: nominal +-0.4 % (sound-card clock error)
+_PERIODIC_PERIOD_STEP_BINS = 0.004  # period grid step (phase drift over ~70 lines stays < 1 bin)
+_PERIODIC_MIN_DEPTH_HZ = 150.0  # the dip must be at least this far below the picture level
+_PERIODIC_MAX_SYNC_HZ = 1550.0  # and its mean frequency must look like sync, not picture
+# A weak-start image ends when the mean dip of the last _PERIODIC_LOST_LINES lines falls below
+# this fraction of the dip it was found with (or this floor).
+_PERIODIC_LOST_LINES = 30  # 4.5 s: a fade of a second or two must not end the picture
+_PERIODIC_LOST_FRACTION = 0.25
+_PERIODIC_LOST_MIN_HZ = 50.0
+# The picture starts at the first line from which the mean dip of the next _PERIODIC_START_LINES
+# lines reaches this fraction of the folded dip (or the floor): not in the noise before the signal.
+_PERIODIC_START_LINES = 8
+_PERIODIC_START_FRACTION = 0.5
+_PERIODIC_START_MIN_HZ = 100.0
+_PERIODIC_MIN_LINES = 45  # lines of signal in the window before the picture is started
+# Tracking the dip of a weak-start image: search +-_PERIODIC_TRACK_MS around the predicted pulse,
+# fit a line through the last _PERIODIC_FIT_HISTORY positions (outliers beyond
+# _PERIODIC_FIT_INLIER_MS are dropped); the fit is used once it has _PERIODIC_FIT_MIN_POINTS points.
+_PERIODIC_TRACK_MS = 3.0
+_PERIODIC_FIT_HISTORY = 80
+_PERIODIC_FIT_INLIER_MS = 1.2
+_PERIODIC_FIT_MIN_POINTS = 24
+_PERIODIC_MIN_SIGMAS = 10.0  # dip depth in robust standard deviations of the folded profile
 
 
 @dataclass(frozen=True)
@@ -372,6 +401,12 @@ class SstvDecoder(QObject):
         self._demod: _FreqDemod = _FreqDemod(self._rate) if _SCIPY else None  # type: ignore[assignment]
         self._buf = _FreqBuffer()
         self._search_from = 0  # abs index: nothing before this can start an image
+        self._weak_from = 0  # abs index: nothing before this can start an image without a VIS
+        self._weak_checked = 0  # abs index of the newest sample the periodic search has seen
+        self._periodic: tuple[float, float] | None = None
+        self._periodic_origin = 0.0
+        self._dips: list[float] = []
+        self._periodic_hist: list[tuple[int, float]] = []
         self._mode: _Mode | None = None
         self._origin = 0.0  # abs sample index (float) where the next line's sync pulse should start
         self._line = 0
@@ -404,7 +439,9 @@ class SstvDecoder(QObject):
     def _trim_idle(self) -> None:
         # a leader + VIS header is ~0.9 s; keep enough to find one that is still arriving
         self._search_from = max(self._search_from, self._buf.end - int(self._ms(1500.0)))
-        self._buf.trim(self._search_from)
+        # the periodic search needs a longer history than the VIS search
+        keep = max(self._weak_from, self._buf.end - int(self._ms(_PERIODIC_WINDOW_S * 1000.0)))
+        self._buf.trim(min(self._search_from, keep))
 
     # ------------------------------------------------------------------ #
     # Finding the start of an image
@@ -431,7 +468,113 @@ class SstvDecoder(QObject):
             mode, first_sync = found
             self._start_image(mode, first_sync, events, via="sync")
             return True
+        weak = self._find_periodic_start()
+        if weak is not None:
+            mode, first_sync, period, depth = weak
+            self._start_image(mode, first_sync, events, via="periodic", periodic=(period, depth))
+            return True
         return False
+
+    def _find_periodic_start(self) -> tuple[_Mode, float, float, float] | None:
+        """Weak-signal start: (mode, first sync index, line period in samples, dip depth in Hz).
+
+        On a signal too weak to read the VIS header or single sync pulses, the pulses still
+        add up: the frequency estimates are folded at the line period, and 1200 Hz pulses one
+        line apart show up as a dip far above what noise gives over dozens of lines. The line
+        period is searched over a small range around the nominal one (the sender's or the
+        sound card's clock is slightly off). Called at most once per _PERIODIC_INTERVAL_S.
+        """
+        end = self._buf.end
+        if end - self._weak_checked < self._ms(_PERIODIC_INTERVAL_S * 1000.0):
+            return None
+        self._weak_checked = end
+        a = max(self._weak_from, self._buf.start, end - int(self._ms(_PERIODIC_WINDOW_S * 1000.0)))
+        freq = self._buf.view(a, end)
+        bin_len = max(1, int(round(self._ms(_PERIODIC_BIN_MS))))
+        nbins = len(freq) // bin_len
+        if nbins * bin_len < self._ms(_PERIODIC_WINDOW_S * 1000.0) * 0.95:
+            return None  # not a full window yet
+        binned = freq[: nbins * bin_len].reshape(nbins, bin_len).mean(axis=1)
+        bin_ms = bin_len * 1000.0 / self._rate
+        for mode in (ROBOT36, PD120):
+            nominal = mode.line_ms / bin_ms
+            if nbins < 20 * nominal:
+                continue  # fewer than ~20 lines: too little to add up
+            found = self._fold_for_sync(binned, mode, nominal, bin_ms)
+            if found is not None:
+                first, period, depth = found
+                begin = self._first_line_with_signal(binned, first, period, depth, mode, bin_ms)
+                if begin is None:
+                    continue  # the signal began too recently: look again with more audio
+                return mode, float(a + begin * bin_len), period * bin_len, depth
+        return None
+
+    def _fold_for_sync(
+        self, binned: np.ndarray, mode: _Mode, nominal: float, bin_ms: float
+    ) -> tuple[float, float, float] | None:
+        """(first sync position, line period, dip depth) in bins/Hz if *binned* folds to a dip."""
+        idx = np.arange(len(binned), dtype=np.float64)
+        nph = int(nominal)
+        win = max(2, int(round(mode.sync_ms / bin_ms)))
+        best: tuple[float, float, float, float] | None = None  # (depth, period, phase, sigma)
+        for period in np.arange(
+            nominal * (1.0 - _PERIODIC_PERIOD_SPAN),
+            nominal * (1.0 + _PERIODIC_PERIOD_SPAN),
+            _PERIODIC_PERIOD_STEP_BINS,
+        ):
+            phase = (np.mod(idx, period) / period * nph).astype(np.int64)
+            counts = np.bincount(phase, minlength=nph)
+            prof = np.bincount(phase, weights=binned, minlength=nph) / np.maximum(counts, 1)
+            ext = np.concatenate((prof, prof[: win - 1]))
+            csum = np.concatenate(([0.0], np.cumsum(ext)))
+            mavg = (csum[win:] - csum[:-win])[:nph] / win
+            at = int(np.argmin(mavg))
+            depth = float(np.median(prof) - mavg[at])
+            if best is None or depth > best[0]:
+                sigma = float(1.4826 * np.median(np.abs(mavg - np.median(mavg))))
+                best = (depth, float(period), at / nph * period, max(sigma, 1.0))
+        if best is None:
+            return None
+        depth, period, first, sigma = best
+        if depth < _PERIODIC_MIN_DEPTH_HZ or depth / sigma < _PERIODIC_MIN_SIGMAS:
+            return None
+        phase_bins = int(round(first / period * nph))
+        if self._sync_mean(binned, period, phase_bins, nph, win) > _PERIODIC_MAX_SYNC_HZ:
+            return None
+        return first, period, depth
+
+    @staticmethod
+    def _first_line_with_signal(
+        binned: np.ndarray, first: float, period: float, depth: float, mode: _Mode, bin_ms: float
+    ) -> float | None:
+        """Position (bins) of the first line from which the sync dip is really there.
+
+        The window may start before the signal does; starting the picture there would put
+        noise lines at its top (and make the image look lost at once).
+        """
+        win = max(2, int(round(mode.sync_ms / bin_ms)))
+        n_lines = int((len(binned) - first) // period) - 1
+        dips = np.zeros(max(n_lines, 0))
+        for k in range(len(dips)):
+            a = int(round(first + k * period))
+            line = binned[a : a + int(period)]
+            if len(line) < win:
+                break
+            dips[k] = float(np.median(line) - line[:win].mean())
+        need = max(_PERIODIC_START_MIN_HZ, _PERIODIC_START_FRACTION * depth)
+        for k in range(len(dips) - _PERIODIC_START_LINES + 1):
+            if float(dips[k : k + _PERIODIC_START_LINES].mean()) >= need:
+                # a period measured over only a few lines is too inexact for a whole picture
+                return first + k * period if len(dips) - k >= _PERIODIC_MIN_LINES else None
+        return None
+
+    @staticmethod
+    def _sync_mean(binned: np.ndarray, period: float, phase_bin: int, nph: int, win: int) -> float:
+        """Mean frequency over the folded sync window starting at *phase_bin*."""
+        idx = np.arange(len(binned), dtype=np.float64)
+        phase = (np.mod(idx, period) / period * nph).astype(np.int64)
+        rel = (phase - phase_bin) % nph
+        return float(binned[rel < win].mean())
 
     def _find_vis(self, smooth: np.ndarray, base: int) -> tuple[_Mode, float] | None:
         """(mode, absolute index of the first line's sync pulse) of the first valid VIS header."""
@@ -491,9 +634,18 @@ class SstvDecoder(QObject):
         return None
 
     def _start_image(
-        self, mode: _Mode, first_sync: float, events: list[tuple[str, tuple[Any, ...]]], via: str
+        self,
+        mode: _Mode,
+        first_sync: float,
+        events: list[tuple[str, tuple[Any, ...]]],
+        via: str,
+        periodic: tuple[float, float] | None = None,
     ) -> None:
         self._mode = mode
+        self._periodic = periodic  # (line period in samples, dip depth in Hz) of a weak-start image
+        self._periodic_origin = first_sync
+        self._dips = []
+        self._periodic_hist = []
         self._origin = first_sync
         self._line = 0
         self._missed = 0
@@ -520,6 +672,21 @@ class SstvDecoder(QObject):
         period = self._ms(mode.line_ms)
         if self._buf.end < self._origin + period + self._ms(_SYNC_SEARCH_AFTER_MS) + 8:
             return False
+
+        if self._periodic is not None:
+            # weak start: the pulses cannot be found one by one, so every line sits on the line
+            # clock measured over the whole window (a sender's clock is steady for 36 s)
+            sync = self._periodic_sync(mode)
+            self._update_noise(sync, mode)
+            self._dips.append(self._dip_depth(sync, mode))
+            if mode is ROBOT36:
+                self._decode_robot36_line(sync)
+            else:
+                self._decode_pd120_line(sync)
+            self._decoded += 1
+            self._origin = sync + period
+            self._line += 1
+            return self._after_line(events, mode, periodic_lost=self._periodic_lost())
 
         found = self._locate_sync(mode)
         fitted = self._fitted_sync()
@@ -554,7 +721,71 @@ class SstvDecoder(QObject):
         self._decoded += 1
         self._origin = sync + period
         self._line += 1
+        return self._after_line(events, mode, periodic_lost=False)
 
+    def _periodic_sync(self, mode: _Mode) -> float:
+        """Sync position of the current line of a weak-start image.
+
+        The measured line clock (origin + line * period) places the line; the lowest-mean
+        position near it is recorded for every line, and a robust straight-line fit through
+        those corrects the small error of the measured period over the whole picture.
+        """
+        assert self._periodic is not None
+        model = self._periodic_origin + self._line * self._periodic[0]
+        pred = model + self._periodic_correction(self._line)
+        n = max(2, int(self._ms(mode.sync_ms)))
+        a = int(pred - self._ms(_PERIODIC_TRACK_MS))
+        freq = self._buf.view(a, int(pred + self._ms(_PERIODIC_TRACK_MS)) + n)
+        if len(freq) > n:
+            csum = np.concatenate(([0.0], np.cumsum(freq, dtype=np.float64)))
+            means = (csum[n:] - csum[:-n]) / n
+            pos = float(max(a, self._buf.start) + int(np.argmin(means)))
+            self._periodic_hist.append((self._line, pos - model))
+            del self._periodic_hist[:-_PERIODIC_FIT_HISTORY]
+        return float(pred)
+
+    def _periodic_correction(self, line: int) -> float:
+        """Offset (samples) of *line* from the measured clock, from the tracked dip positions."""
+        hist = self._periodic_hist
+        if len(hist) < _PERIODIC_FIT_MIN_POINTS:
+            return 0.0
+        lines = np.array([h[0] for h in hist], dtype=np.float64)
+        res = np.array([h[1] for h in hist], dtype=np.float64)
+        slope, offset = 0.0, float(np.median(res))
+        tol = self._ms(_PERIODIC_FIT_INLIER_MS)
+        for _ in range(4):
+            inliers = np.abs(res - (slope * lines + offset)) <= tol
+            if int(inliers.sum()) < _PERIODIC_FIT_MIN_POINTS // 2:
+                return 0.0
+            slope, offset = np.polyfit(lines[inliers], res[inliers], 1)
+        return float(slope * line + offset)
+
+    def _dip_depth(self, sync: float, mode: _Mode) -> float:
+        """How far the predicted sync pulse sits below the rest of its line (Hz)."""
+        line = self._buf.view(int(sync), int(sync + self._ms(mode.line_ms)))
+        pulse = self._buf.view(int(sync), int(sync + self._ms(mode.sync_ms)))
+        if len(line) == 0 or len(pulse) == 0:
+            return 0.0
+        return float(np.median(line) - np.mean(pulse))
+
+    def _periodic_lost(self) -> bool:
+        """True when the last lines of a weak-start image show no sync dip any more."""
+        assert self._periodic is not None
+        recent = self._dips[-_PERIODIC_LOST_LINES:]
+        if len(recent) < _PERIODIC_LOST_LINES:
+            return False
+        return float(np.mean(recent)) < max(
+            _PERIODIC_LOST_MIN_HZ, _PERIODIC_LOST_FRACTION * self._periodic[1]
+        )
+
+    def _after_line(
+        self,
+        events: list[tuple[str, tuple[Any, ...]]],
+        mode: _Mode,
+        *,
+        periodic_lost: bool,
+    ) -> bool:
+        """Emit the line just decoded; end the image when it is complete or the signal is gone."""
         events.append(("line_received", (self._line - 1, self._qimage())))
         events.append(("status_changed", (f"{mode.name}: line {self._line}/{mode.radio_lines}",)))
         self._buf.trim(int(self._origin - self._ms(_SYNC_SEARCH_BEFORE_MS) - 8))
@@ -563,9 +794,12 @@ class SstvDecoder(QObject):
             events.append(("image_complete", (self._qimage(), mode.name)))
             events.append(("status_changed", (f"{mode.name}: image received",)))
             self._end_image()
-        elif self._missed >= max(8, int(_MAX_MISSED_SYNC_S * 1000.0 / mode.line_ms + 0.5)):
+        elif periodic_lost or (
+            self._periodic is None
+            and self._missed >= max(8, int(_MAX_MISSED_SYNC_S * 1000.0 / mode.line_ms + 0.5))
+        ):
             # the lines since the last sync pulse are noise: blank them, keep the rest
-            first_bad = self._line - self._missed
+            first_bad = self._line - (_PERIODIC_LOST_LINES if periodic_lost else self._missed)
             self._rgb[(first_bad if mode is ROBOT36 else 2 * first_bad) :] = 0  # type: ignore[index]
             self._decoded = first_bad
             pending = self._finish_image(partial=True)
@@ -762,6 +996,8 @@ class SstvDecoder(QObject):
     def _end_image(self) -> None:
         """Back to searching for the next image, after the audio decoded so far."""
         self._search_from = int(self._origin) if self._mode is not None else self._search_from
+        self._weak_from = max(self._weak_from, self._search_from)
         self._mode = None
+        self._periodic = None
         self._y = self._cr = self._cb = self._rgb = None
         self._buf.trim(self._search_from)
