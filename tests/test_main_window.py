@@ -5697,6 +5697,59 @@ class TestAutotrackOnAosSkipsSdrRig:
         w._rig2_controller.connect.assert_not_called()
 
 
+class TestAutotrackSecondPassOfSameSatellite:
+    """The next pass of the satellite that just ended must still fire its AOS actions.
+
+    _autotrack_on_los() clears _autotrack_tracking_norad, while the manager
+    keeps the satellite as its pick when it is also the next to rise, so
+    check() returns None (Rule 1) and the tick never reached the AOS check
+    (2026-12-20: the second ARICA-2 pass was not recorded).
+    """
+
+    @staticmethod
+    def _fake(picked: int | None, tracking: int | None, el: float):
+        from datetime import UTC, datetime, timedelta
+        from unittest.mock import MagicMock
+
+        fake = MagicMock()
+        fake._autotrack_enabled = True
+        fake._autotrack_tracking_norad = tracking
+        fake._autotrack_aos_fired = False
+        fake._autotrack_pass_meets_min_el = MagicMock(return_value=True)
+        fake._at_dialog.get_timer_stop_utc.return_value = datetime.now(UTC) + timedelta(hours=1)
+        fake._autotrack.is_ready = True
+        fake._autotrack.current_norad = picked
+        fake._autotrack.check.return_value = None
+        fake._engine.observe.return_value = MagicMock(elevation_deg=el)
+        fake._sat_name_cache = {68796: "ARICA-2"}
+        fake._maybe_fire_autotrack_aos = MagicMock(return_value=True)
+        return fake
+
+    def test_adopts_the_managers_pick_after_los_and_fires_aos(self) -> None:
+        from ui.main_window import MainWindow
+
+        fake = self._fake(picked=68796, tracking=None, el=3.0)
+        MainWindow._check_autotrack(fake)
+        assert fake._autotrack_tracking_norad == 68796
+        fake._maybe_fire_autotrack_aos.assert_called_once_with(68796, "ARICA-2", 3.0)
+
+    def test_does_nothing_without_a_pick(self) -> None:
+        from ui.main_window import MainWindow
+
+        fake = self._fake(picked=None, tracking=None, el=3.0)
+        fake._autotrack.next_satellite_info.return_value = None
+        MainWindow._check_autotrack(fake)
+        fake._maybe_fire_autotrack_aos.assert_not_called()
+        assert fake._autotrack_tracking_norad is None
+
+    def test_keeps_an_existing_tracking_target(self) -> None:
+        from ui.main_window import MainWindow
+
+        fake = self._fake(picked=57172, tracking=68796, el=3.0)
+        MainWindow._check_autotrack(fake)
+        assert fake._autotrack_tracking_norad == 68796
+
+
 class TestAutotrackUseRotator:
     """With "Use Rotator" unchecked (omnidirectional antenna, no rotator),
     Autotrack must neither connect the rotator at AOS nor disconnect it at

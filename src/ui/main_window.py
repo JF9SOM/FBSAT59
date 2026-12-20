@@ -2888,6 +2888,16 @@ class MainWindow(QMainWindow):
             # jumped straight past min_el, which check() reports as "keep
             # tracking" (Rule 1) rather than a fresh switch -- so the AOS
             # check below must run here too, not just in the switch branch.
+            if self._autotrack_tracking_norad is None:
+                # _autotrack_on_los() clears the tracking target, but the manager
+                # keeps the same satellite as its pick when that satellite is also
+                # the next to rise (check() then returns None for it, never a
+                # switch). Re-adopt the pick so its next pass still fires the AOS
+                # actions (2026-12-20: the second ARICA-2 pass was not recorded).
+                picked = self._autotrack.current_norad
+                if picked is not None:
+                    self._autotrack_tracking_norad = picked
+                    self._autotrack_aos_fired = False
             if self._autotrack_tracking_norad is not None:
                 obs = self._engine.observe(self._autotrack_tracking_norad)
                 el = obs.elevation_deg if obs is not None else -90.0
