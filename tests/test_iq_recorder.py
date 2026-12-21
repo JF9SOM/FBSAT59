@@ -212,3 +212,21 @@ def test_file_device_loads_capped_header_file(tmp_path: Path) -> None:
     dev = SdrFileDevice(path)
     assert dev.sample_rate == 250_000
     assert np.array_equal(dev._samples, iq)
+
+
+def test_record_bandwidths_offer_2_and_4_mhz_and_never_exceed_the_stream(tmp_path: Path) -> None:
+    from ui.sdr_control_widget import _REC_BANDWIDTHS
+
+    offered = [hz for _label, hz in _REC_BANDWIDTHS]
+    assert 2_000_000 in offered and 4_000_000 in offered
+    rec = IQRecorder(save_dir=tmp_path)
+    # A 2 MHz stream asked to record 4 MHz is written at the stream's own 2 MHz.
+    path = rec.start(sample_rate=4_000_000, norad=1, sat_name="T", input_rate=2_000_000)
+    rec.put_samples(np.zeros(100, dtype=np.complex64))
+    rec.stop()
+    assert _read_header(path)[1] == 2_000_000
+    # A 4 MHz stream asked for 2 MHz is decimated by 2.
+    path = rec.start(sample_rate=2_000_000, norad=2, sat_name="T", input_rate=4_000_000)
+    rec.put_samples(np.zeros(4000, dtype=np.complex64))
+    rec.stop()
+    assert _read_header(path)[1] == 2_000_000
