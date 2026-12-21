@@ -1,0 +1,415 @@
+{
+  "norad": 47945,
+  "name": "UNISAT-7",
+  "callsign": "II0US",
+  "modulation": "GFSK9600",
+  "note": "No public specification exists (GAUSS, SatNOGS and gr-satellites have none). Only the outer layout (US7 + counter + type + length) and the type-0x33 uptime are verified, from 73 CRC-OK frames of 5 IQ recordings (2026-12-10..21). Every other value is shown raw and labelled 'inferred'; none is converted to a physical unit.",
+  "note_ja": "公開仕様はない（GAUSS・SatNOGS・gr-satellitesのいずれにも無い）。外枠（US7＋通番＋種別＋長さ）と種別0x33の稼働時間だけが、5本のIQ録音（2026-12-10〜21）の CRC 一致 73 フレームで確認済み。それ以外は生値のまま「推定」と表示し、物理量への換算はしていない。",
+  "frame_types": [
+    {
+      "id": "ID",
+      "label": "ID beacon (\"UniSat-7\")",
+      "label_ja": "識別ビーコン（\"UniSat-7\"）",
+      "match": {
+        "offset": 0,
+        "hex": "556e695361742d37"
+      },
+      "fields": [
+        {
+          "name": "text",
+          "offset": 0,
+          "length": 8,
+          "type": "ascii",
+          "label": "Text",
+          "label_ja": "テキスト"
+        }
+      ]
+    },
+    {
+      "id": "TYPE-32",
+      "label": "Type 0x32 (7 bytes, every ~15 s)",
+      "label_ja": "種別0x32（7バイト・約15秒ごと）",
+      "match": {
+        "offset": 7,
+        "hex": "32"
+      },
+      "fields": [
+        {
+          "name": "sync",
+          "offset": 0,
+          "length": 3,
+          "type": "ascii",
+          "label": "Sync marker (\"US7\")",
+          "label_ja": "同期マーカー（\"US7\"）"
+        },
+        {
+          "name": "frame_counter",
+          "offset": 3,
+          "length": 4,
+          "type": "uint32_be",
+          "label": "Frame counter (+1 per frame, all types share it)",
+          "label_ja": "フレーム通番（1フレームごとに+1。全種別で共通）"
+        },
+        {
+          "name": "frame_type",
+          "offset": 7,
+          "length": 1,
+          "type": "uint8",
+          "label": "Frame type byte",
+          "label_ja": "フレーム種別バイト"
+        },
+        {
+          "name": "data_length",
+          "offset": 8,
+          "length": 1,
+          "type": "uint8",
+          "label": "Data length (bytes after this field)",
+          "label_ja": "データ長（この項目より後のバイト数）"
+        },
+        {
+          "name": "marker",
+          "offset": 9,
+          "length": 1,
+          "type": "uint8",
+          "label": "Marker (always 0x44, raw)",
+          "label_ja": "マーカー（常に0x44・生値）"
+        },
+        {
+          "name": "value",
+          "offset": 10,
+          "length": 2,
+          "type": "uint16_le",
+          "label": "Value (raw, inferred: 508-516 around a 512 midpoint, meaning unknown)",
+          "label_ja": "値（生値・推定: 512付近の508〜516。意味は不明）"
+        },
+        {
+          "name": "rest",
+          "offset": 12,
+          "length": 5,
+          "type": "hex",
+          "label": "Remaining bytes (always 01 01 01 01 01 so far)",
+          "label_ja": "残りのバイト（これまで常に 01 01 01 01 01）"
+        }
+      ]
+    },
+    {
+      "id": "TYPE-33",
+      "label": "Type 0x33 (20 bytes, every ~70 s)",
+      "label_ja": "種別0x33（20バイト・約70秒ごと）",
+      "match": {
+        "offset": 7,
+        "hex": "33"
+      },
+      "fields": [
+        {
+          "name": "sync",
+          "offset": 0,
+          "length": 3,
+          "type": "ascii",
+          "label": "Sync marker (\"US7\")",
+          "label_ja": "同期マーカー（\"US7\"）"
+        },
+        {
+          "name": "frame_counter",
+          "offset": 3,
+          "length": 4,
+          "type": "uint32_be",
+          "label": "Frame counter (+1 per frame, all types share it)",
+          "label_ja": "フレーム通番（1フレームごとに+1。全種別で共通）"
+        },
+        {
+          "name": "frame_type",
+          "offset": 7,
+          "length": 1,
+          "type": "uint8",
+          "label": "Frame type byte",
+          "label_ja": "フレーム種別バイト"
+        },
+        {
+          "name": "data_length",
+          "offset": 8,
+          "length": 1,
+          "type": "uint8",
+          "label": "Data length (bytes after this field)",
+          "label_ja": "データ長（この項目より後のバイト数）"
+        },
+        {
+          "name": "uptime",
+          "offset": 9,
+          "length": 4,
+          "type": "uint32_le",
+          "label": "Uptime (verified against wall-clock time)",
+          "label_ja": "稼働時間（実時間との一致で確認済み）",
+          "scale": 0.001,
+          "unit": "s"
+        },
+        {
+          "name": "float_value",
+          "offset": 13,
+          "length": 4,
+          "type": "float32_le",
+          "label": "Float value (raw, meaning unknown; 174.8-189.3, drifts by days)",
+          "label_ja": "実数値（生値・意味不明。174.8〜189.3で日をまたいで変化）"
+        },
+        {
+          "name": "u32_a",
+          "offset": 17,
+          "length": 4,
+          "type": "uint32_le",
+          "label": "Counter A (raw, inferred: 542-545, rises ~0.4/day)",
+          "label_ja": "値A（生値・推定: 542〜545。1日に約0.4ずつ増加）"
+        },
+        {
+          "name": "u32_b",
+          "offset": 21,
+          "length": 4,
+          "type": "uint32_le",
+          "label": "Value B (raw, 6 or 12, meaning unknown)",
+          "label_ja": "値B（生値・6か12。意味は不明）"
+        },
+        {
+          "name": "rest",
+          "offset": 25,
+          "length": 4,
+          "type": "hex",
+          "label": "Remaining bytes (03 00 02 00 so far)",
+          "label_ja": "残りのバイト（これまで 03 00 02 00）"
+        }
+      ]
+    },
+    {
+      "id": "TYPE-34",
+      "label": "Type 0x34 (92 bytes, every ~70 s)",
+      "label_ja": "種別0x34（92バイト・約70秒ごと）",
+      "match": {
+        "offset": 7,
+        "hex": "34"
+      },
+      "fields": [
+        {
+          "name": "sync",
+          "offset": 0,
+          "length": 3,
+          "type": "ascii",
+          "label": "Sync marker (\"US7\")",
+          "label_ja": "同期マーカー（\"US7\"）"
+        },
+        {
+          "name": "frame_counter",
+          "offset": 3,
+          "length": 4,
+          "type": "uint32_be",
+          "label": "Frame counter (+1 per frame, all types share it)",
+          "label_ja": "フレーム通番（1フレームごとに+1。全種別で共通）"
+        },
+        {
+          "name": "frame_type",
+          "offset": 7,
+          "length": 1,
+          "type": "uint8",
+          "label": "Frame type byte",
+          "label_ja": "フレーム種別バイト"
+        },
+        {
+          "name": "data_length",
+          "offset": 8,
+          "length": 1,
+          "type": "uint8",
+          "label": "Data length (bytes after this field)",
+          "label_ja": "データ長（この項目より後のバイト数）"
+        },
+        {
+          "name": "counter",
+          "offset": 38,
+          "length": 3,
+          "type": "uint24_le",
+          "label": "Counter (inferred: +80 per 70 s, meaning unknown)",
+          "label_ja": "カウンター（推定: 70秒で+80。意味は不明）"
+        },
+        {
+          "name": "data_hex",
+          "offset": 9,
+          "length": 0,
+          "type": "hex",
+          "label": "Data (raw hex, layout unknown)",
+          "label_ja": "データ（生の16進。構造は不明）",
+          "to_end": true
+        }
+      ],
+      "note": "Almost all zeros. Only the counter is split out."
+    },
+    {
+      "id": "TYPE-35",
+      "label": "Type 0x35 (169 bytes, every ~70 s)",
+      "label_ja": "種別0x35（169バイト・約70秒ごと）",
+      "match": {
+        "offset": 7,
+        "hex": "35"
+      },
+      "fields": [
+        {
+          "name": "sync",
+          "offset": 0,
+          "length": 3,
+          "type": "ascii",
+          "label": "Sync marker (\"US7\")",
+          "label_ja": "同期マーカー（\"US7\"）"
+        },
+        {
+          "name": "frame_counter",
+          "offset": 3,
+          "length": 4,
+          "type": "uint32_be",
+          "label": "Frame counter (+1 per frame, all types share it)",
+          "label_ja": "フレーム通番（1フレームごとに+1。全種別で共通）"
+        },
+        {
+          "name": "frame_type",
+          "offset": 7,
+          "length": 1,
+          "type": "uint8",
+          "label": "Frame type byte",
+          "label_ja": "フレーム種別バイト"
+        },
+        {
+          "name": "data_length",
+          "offset": 8,
+          "length": 1,
+          "type": "uint8",
+          "label": "Data length (bytes after this field)",
+          "label_ja": "データ長（この項目より後のバイト数）"
+        },
+        {
+          "name": "countdown",
+          "offset": 97,
+          "length": 4,
+          "type": "uint32_le",
+          "label": "Countdown-like counter (inferred: falls 1 per second, meaning unknown)",
+          "label_ja": "カウントダウン状カウンター（推定: 毎秒1ずつ減少。意味は不明）"
+        },
+        {
+          "name": "data_hex",
+          "offset": 9,
+          "length": 0,
+          "type": "hex",
+          "label": "Data (raw hex, layout unknown)",
+          "label_ja": "データ（生の16進。構造は不明）",
+          "to_end": true
+        }
+      ]
+    },
+    {
+      "id": "TYPE-36",
+      "label": "Type 0x36 (190 bytes, every ~70 s)",
+      "label_ja": "種別0x36（190バイト・約70秒ごと）",
+      "match": {
+        "offset": 7,
+        "hex": "36"
+      },
+      "fields": [
+        {
+          "name": "sync",
+          "offset": 0,
+          "length": 3,
+          "type": "ascii",
+          "label": "Sync marker (\"US7\")",
+          "label_ja": "同期マーカー（\"US7\"）"
+        },
+        {
+          "name": "frame_counter",
+          "offset": 3,
+          "length": 4,
+          "type": "uint32_be",
+          "label": "Frame counter (+1 per frame, all types share it)",
+          "label_ja": "フレーム通番（1フレームごとに+1。全種別で共通）"
+        },
+        {
+          "name": "frame_type",
+          "offset": 7,
+          "length": 1,
+          "type": "uint8",
+          "label": "Frame type byte",
+          "label_ja": "フレーム種別バイト"
+        },
+        {
+          "name": "data_length",
+          "offset": 8,
+          "length": 1,
+          "type": "uint8",
+          "label": "Data length (bytes after this field)",
+          "label_ja": "データ長（この項目より後のバイト数）"
+        },
+        {
+          "name": "countdown",
+          "offset": 97,
+          "length": 4,
+          "type": "uint32_le",
+          "label": "Countdown-like counter (inferred: falls 1 per second, meaning unknown)",
+          "label_ja": "カウントダウン状カウンター（推定: 毎秒1ずつ減少。意味は不明）"
+        },
+        {
+          "name": "data_hex",
+          "offset": 9,
+          "length": 0,
+          "type": "hex",
+          "label": "Data (raw hex, layout unknown)",
+          "label_ja": "データ（生の16進。構造は不明）",
+          "to_end": true
+        }
+      ]
+    },
+    {
+      "id": "TYPE-37",
+      "label": "Type 0x37 (58 bytes, every ~70 s)",
+      "label_ja": "種別0x37（58バイト・約70秒ごと）",
+      "match": {
+        "offset": 7,
+        "hex": "37"
+      },
+      "fields": [
+        {
+          "name": "sync",
+          "offset": 0,
+          "length": 3,
+          "type": "ascii",
+          "label": "Sync marker (\"US7\")",
+          "label_ja": "同期マーカー（\"US7\"）"
+        },
+        {
+          "name": "frame_counter",
+          "offset": 3,
+          "length": 4,
+          "type": "uint32_be",
+          "label": "Frame counter (+1 per frame, all types share it)",
+          "label_ja": "フレーム通番（1フレームごとに+1。全種別で共通）"
+        },
+        {
+          "name": "frame_type",
+          "offset": 7,
+          "length": 1,
+          "type": "uint8",
+          "label": "Frame type byte",
+          "label_ja": "フレーム種別バイト"
+        },
+        {
+          "name": "data_length",
+          "offset": 8,
+          "length": 1,
+          "type": "uint8",
+          "label": "Data length (bytes after this field)",
+          "label_ja": "データ長（この項目より後のバイト数）"
+        },
+        {
+          "name": "data_hex",
+          "offset": 9,
+          "length": 0,
+          "type": "hex",
+          "label": "Data (raw hex, layout unknown)",
+          "label_ja": "データ（生の16進。構造は不明）",
+          "to_end": true
+        }
+      ],
+      "note": "All zeros in every frame received so far."
+    }
+  ]
+}

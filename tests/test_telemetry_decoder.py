@@ -1208,3 +1208,86 @@ def test_geoscan_siblings_share_the_geoscan2_layout() -> None:
         tf = decode_telemetry("", bytes.fromhex(_GEOSCAN2), norad)
         assert tf.telemetry_id == "BEACON", norad
         assert {x.name: x for x in tf.fields}["comm_rssi"].raw_value == -98
+
+
+# -- UNISAT-7 (47945): real frames from the 2026-12-17 pass (IQ recording decoded with the
+# coherent MSK detector). No public spec exists: only the outer layout and the type-0x33
+# uptime are verified; everything else is shown raw and labelled "inferred". --
+_UNISAT7_T32 = "55533700001bc9320744000201010101"
+_UNISAT7_T33_A = "55533700001bca3314b6c81b0323b43843200200000600000003000200"
+_UNISAT7_T33_B = "55533700001bd3331454dd1c0369b43843200200000600000003000200"
+_UNISAT7_T34 = (
+    "55533700001bcc345c00000000000000000000000000000000000000000000000019000d0d035de4"
+    "03005de4000000000000000000000000000000000000000000000000000000000000000000000000"
+    "000000000000000000000000000000000000000000"
+)
+_UNISAT7_T35_A = (
+    "55533700001bce35a9320133013401a9401f0007001c000000320001000000010002000300030001"
+    "00000000000100000000000000000000000000000000000000000000000000000000000000000000"
+    "00000000000000000000000000111500000ceb01000505acff00ff030100000000000000000000ce"
+    "0100000e000f000e000d000000000001030100000002020404000000000000000000000c00000000"
+    "000000000000000000000000000000000000"
+)
+_UNISAT7_T35_B = (
+    "55533700001bd735a932013301340195401f0007001c000000260001000000010002000300000001"
+    "00000000000100000000000000000000000000000000000000000000000000000000000000000000"
+    "0000000000000000000000000011150000c6ea01000505acff00ff030100000000000000000000ce"
+    "0100000e000f000e000d000000000001030100000002020404000000000000000000000b00000000"
+    "000000000000000000000000000000000000"
+)
+_UNISAT7_ID = "556e695361742d37"
+
+
+def test_unisat7_frame_types_are_recognised() -> None:
+    for hexstr, expected in (
+        (_UNISAT7_ID, "ID"),
+        (_UNISAT7_T32, "TYPE-32"),
+        (_UNISAT7_T33_A, "TYPE-33"),
+        (_UNISAT7_T34, "TYPE-34"),
+        (_UNISAT7_T35_A, "TYPE-35"),
+    ):
+        tf = decode_telemetry("II0US", bytes.fromhex(hexstr), 47945)
+        assert tf.telemetry_id == expected, expected
+
+
+def test_unisat7_outer_layout_and_length_byte() -> None:
+    for hexstr in (_UNISAT7_T32, _UNISAT7_T33_A, _UNISAT7_T34, _UNISAT7_T35_A):
+        payload = bytes.fromhex(hexstr)
+        tf = decode_telemetry("II0US", payload, 47945)
+        f = {x.name: x for x in tf.fields}
+        assert f["sync"].unit == "US7"
+        assert f["data_length"].raw_value == len(payload) - 9
+
+
+def test_unisat7_uptime_advances_with_wall_clock() -> None:
+    # Two type-0x33 frames received 70.5 s apart (decoder time stamps 267.4 s and 337.9 s).
+    a = {x.name: x for x in decode_telemetry("II0US", bytes.fromhex(_UNISAT7_T33_A), 47945).fields}
+    b = {x.name: x for x in decode_telemetry("II0US", bytes.fromhex(_UNISAT7_T33_B), 47945).fields}
+    assert a["uptime"].unit == "s"
+    assert a["uptime"].scaled_value == pytest.approx(52152.502)
+    assert b["uptime"].scaled_value - a["uptime"].scaled_value == pytest.approx(70.814)
+    assert b["frame_counter"].raw_value - a["frame_counter"].raw_value == 9
+
+
+def test_unisat7_inferred_values_are_labelled_inferred() -> None:
+    t32 = {x.name: x for x in decode_telemetry("II0US", bytes.fromhex(_UNISAT7_T32), 47945).fields}
+    assert t32["marker"].raw_value == 0x44 and t32["value"].raw_value == 512
+    assert "inferred" in t32["value"].label
+    t35a = {
+        x.name: x for x in decode_telemetry("II0US", bytes.fromhex(_UNISAT7_T35_A), 47945).fields
+    }
+    t35b = {
+        x.name: x for x in decode_telemetry("II0US", bytes.fromhex(_UNISAT7_T35_B), 47945).fields
+    }
+    # the countdown-like counter falls by about one per second (70.5 s between the frames)
+    assert t35a["countdown"].raw_value - t35b["countdown"].raw_value == 70
+    assert "inferred" in t35a["countdown"].label
+    t34 = {x.name: x for x in decode_telemetry("II0US", bytes.fromhex(_UNISAT7_T34), 47945).fields}
+    assert t34["counter"].raw_value == 255069 and "inferred" in t34["counter"].label
+
+
+def test_unisat7_id_beacon_is_not_taken_for_type_0x37() -> None:
+    # "UniSat-7" ends in 0x37, the byte a type-0x37 frame has at the same offset.
+    tf = decode_telemetry("II0US", bytes.fromhex(_UNISAT7_ID), 47945)
+    assert tf.telemetry_id == "ID"
+    assert {x.name: x for x in tf.fields}["text"].unit == "UniSat-7"
