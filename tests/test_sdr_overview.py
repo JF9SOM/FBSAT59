@@ -10,6 +10,7 @@ from pytestqt.qtbot import QtBot
 
 from sdr.overview import (
     DISPLAY_BINS,
+    MODE_BAND,
     MODE_LORA,
     MODE_NARROW,
     MODE_STANDARD,
@@ -267,3 +268,44 @@ def test_display_only_overview_starts_in_the_given_mode(tmp_path: Path, qtbot: Q
     assert dlg._data is not None and dlg._data.mode == "narrow"
     assert dlg._mode_combo.currentData() == "narrow"
     assert not dlg._click_combo.isVisible()
+
+
+def _band_lift_signal(seconds: float = 60.0) -> np.ndarray:
+    """White noise whose level swells by 1.5 dB around t=30 s (a pass-shaped lift of the whole band)
+    plus a constant tone."""
+    rng = np.random.default_rng(2)
+    n = int(seconds * RATE)
+    t = np.arange(n) / RATE
+    z = 0.01 * (rng.standard_normal(n) + 1j * rng.standard_normal(n))
+    z *= 10 ** (1.5 * np.exp(-(((t - 30.0) / 8.0) ** 2)) / 20)
+    z += 0.2 * np.exp(2j * np.pi * 10_000 * t)
+    return z.astype(np.complex64)
+
+
+def test_band_mode_shows_a_wideband_lift_that_wide_mode_removes(tmp_path: Path) -> None:
+    p = tmp_path / "band.iq.wav"
+    _write_wav(p, _band_lift_signal())
+    band = compute_overview(p, mode=MODE_BAND)
+    wide = compute_overview(p, mode=MODE_WIDE)
+    assert band is not None and wide is not None
+    assert abs(band.row_s - 2.0) < 0.05
+    mid, edge = int(30.0 / band.row_s), 1
+    cols = slice(_col(-20_000), _col(-12_000))  # away from the tone
+    lift = remove_background(band.power_db, MODE_BAND)[:, cols].mean(axis=1)
+    assert lift[mid] - lift[edge] > 1.0
+    rgb = to_rgb(remove_background(band.power_db, MODE_BAND), True, MODE_BAND)
+    centre_px, edge_px = rgb[mid, _col(-16_000)], rgb[edge, _col(-16_000)]
+    assert centre_px[0] > centre_px[2] and edge_px[2] > edge_px[0]  # red above, blue below
+    # WIDE subtracts each row's median, so the same lift is gone from its image.
+    wide_lift = remove_background(wide.power_db, MODE_WIDE)[:, cols].mean(axis=1)
+    assert abs(wide_lift[int(30.0 / wide.row_s)] - wide_lift[int(1.0 / wide.row_s)]) < 0.3
+
+
+def test_band_mode_keeps_the_tone_out_of_the_lift(tmp_path: Path) -> None:
+    p = tmp_path / "band2.iq.wav"
+    _write_wav(p, _band_lift_signal())
+    band = compute_overview(p, mode=MODE_BAND)
+    assert band is not None
+    clean = remove_background(band.power_db, MODE_BAND)
+    # A constant line is removed by the per-frequency median.
+    assert abs(clean[:, _col(10_000)].mean()) < 0.5 + clean[:, _col(-16_000)].std()

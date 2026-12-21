@@ -47,7 +47,20 @@ MODE_NARROW = "narrow"
 #   LORA   the WIDE image plus the LoRa transmissions found by dechirping. A LoRa packet
 #          well below the noise hardly shows in any spectrogram, so it is boxed instead.
 MODE_LORA = "lora"
-MODES = (MODE_STANDARD, MODE_WIDE, MODE_NARROW, MODE_LORA)
+#   BAND   a wide, weak signal that lifts the noise of a whole band (e.g. a 1.5 MHz BPSK
+#          downlink). Rows are long and smoothed across frequency, and the background is
+#          the per-frequency median only: the row-median step the other modes use would
+#          remove exactly such a lift. Shown as a diverging colour map around 0 dB.
+MODE_BAND = "band"
+MODES = (MODE_STANDARD, MODE_WIDE, MODE_NARROW, MODE_LORA, MODE_BAND)
+
+# BAND: seconds per row (long rows average away the per-bin scatter) and colour span (dB)
+# around the recording's median level, chosen from the measured scatter within these limits.
+_BAND_ROW_S = 2.0
+_BAND_MAX_ROWS = 600
+_BAND_SPAN_SIGMAS = 3.0
+_BAND_SPAN_MIN_DB = 0.4
+_BAND_SPAN_MAX_DB = 3.0
 
 # WIDE: smoothing width in display bins (~8 kHz at 250 kHz / 1024 bins).
 _WIDE_SMOOTH_BINS = 33
@@ -151,8 +164,8 @@ def _compute_averaged(
     n_samples = len(mm) // 2
     duration = n_samples / rate
     fft_size = _NARROW_FFT_SIZE if mode == MODE_NARROW else FFT_SIZE
-    min_row_s = _NARROW_MIN_ROW_S if mode == MODE_NARROW else MIN_ROW_S
-    max_rows = _WIDE_MAX_ROWS if mode == MODE_WIDE else MAX_ROWS
+    min_row_s = {MODE_NARROW: _NARROW_MIN_ROW_S, MODE_BAND: _BAND_ROW_S}.get(mode, MIN_ROW_S)
+    max_rows = {MODE_WIDE: _WIDE_MAX_ROWS, MODE_BAND: _BAND_MAX_ROWS}.get(mode, MAX_ROWS)
     hop = max(fft_size, int(max(min_row_s, duration / max_rows) * rate))
     n_rows = max(1, n_samples // hop)
     window = np.hanning(fft_size).astype(np.float32)
@@ -173,7 +186,7 @@ def _compute_averaged(
         rows[r] = p.max(axis=1) if mode == MODE_NARROW else p.mean(axis=1)
         if progress is not None and r % 16 == 0:
             progress(min(1.0, (r + 1) / n_rows))
-    if mode == MODE_WIDE:
+    if mode in (MODE_WIDE, MODE_BAND):
         rows = _box_smooth(rows, _WIDE_SMOOTH_BINS)
     rows = 10.0 * np.log10(rows + 1e-20)
     return OverviewData(rows.astype(np.float32), rate, hop / rate, duration, mode)
@@ -225,7 +238,7 @@ def compute_overview(
         if image is None or bursts is None:
             return None
         return replace(image, mode=MODE_LORA, bursts=bursts)
-    if mode in (MODE_WIDE, MODE_NARROW):
+    if mode in (MODE_WIDE, MODE_NARROW, MODE_BAND):
         return _compute_averaged(mm, rate, mode, progress, cancelled)
     scale = 1.0 if mm.dtype.kind == "f" else 1.0 / 32768.0
     n_samples = len(mm) // 2
@@ -259,8 +272,9 @@ def compute_overview(
 def remove_background(power_db: np.ndarray, mode: str = MODE_STANDARD) -> np.ndarray:
     """Subtract each frequency column's median over time (constant lines vanish).
 
-    The averaged modes also subtract each row's median, which suppresses the
-    horizontal stripes that wideband impulse noise leaves across a whole row.
+    WIDE and NARROW also subtract each row's median, which suppresses the
+    horizontal stripes that wideband impulse noise leaves across a whole row. BAND
+    does not: a wideband signal lifts every column of a row, which is the row median.
     """
     mode = MODE_WIDE if mode == MODE_LORA else mode
     out = np.asarray(power_db - np.median(power_db, axis=0, keepdims=True))
@@ -282,6 +296,26 @@ _STOPS = np.array(
 )
 
 
+# Blue (below) -> white (0 dB) -> red (above) for the BAND mode.
+_DIVERGING = np.array([[33, 102, 172], [247, 247, 247], [178, 24, 43]], dtype=np.float32)
+
+
+def band_span_db(power_db: np.ndarray) -> float:
+    """Half-width (dB) of the BAND colour map, from the robust scatter of the image."""
+    sigma = 1.4826 * float(np.median(np.abs(power_db - np.median(power_db))))
+    return float(np.clip(_BAND_SPAN_SIGMAS * sigma, _BAND_SPAN_MIN_DB, _BAND_SPAN_MAX_DB))
+
+
+def _band_rgb(power_db: np.ndarray) -> np.ndarray:
+    """Diverging map of a background-removed BAND image: 0 dB is white."""
+    span = band_span_db(power_db)
+    t = (np.clip(power_db / span, -1.0, 1.0) + 1.0) * 0.5 * (len(_DIVERGING) - 1)
+    i0 = np.minimum(t.astype(np.int32), len(_DIVERGING) - 2)
+    f = (t - i0)[..., None]
+    rgb = _DIVERGING[i0] * (1.0 - f) + _DIVERGING[i0 + 1] * f
+    return np.ascontiguousarray(rgb.astype(np.uint8))
+
+
 def _span_db(power_db: np.ndarray, mode: str) -> float:
     """Colour span (dB) above the floor for an averaged mode."""
     if mode != MODE_WIDE:
@@ -299,6 +333,10 @@ def to_rgb(power_db: np.ndarray, background_removed: bool, mode: str = MODE_STAN
     noise floor and use a fixed span above it instead of a high percentile.
     """
     mode = MODE_WIDE if mode == MODE_LORA else mode
+    if background_removed and mode == MODE_BAND:
+        return _band_rgb(power_db)
+    if mode == MODE_BAND:
+        mode = MODE_WIDE  # without the background, the usual percentile map
     if background_removed and mode in _SPAN_DB:
         lo = float(np.percentile(power_db, _FLOOR_PERCENTILE[mode]))
         hi = lo + _span_db(power_db, mode)

@@ -32,11 +32,13 @@ from PySide6.QtWidgets import (
 from comms.telemetry.lora_phy import LoraBurst
 from i18n import _, ngettext
 from sdr.overview import (
+    MODE_BAND,
     MODE_LORA,
     MODE_NARROW,
     MODE_STANDARD,
     MODE_WIDE,
     OverviewData,
+    band_span_db,
     compute_overview,
     remove_background,
     to_rgb,
@@ -374,13 +376,19 @@ class SdrOverviewDialog(QDialog):
         self._mode_combo.addItem(_("Wide (weak 9k6 bursts)"), MODE_WIDE)
         self._mode_combo.addItem(_("Narrow (CW / carriers)"), MODE_NARROW)
         self._mode_combo.addItem(_("LoRa (detected bursts)"), MODE_LORA)
+        self._mode_combo.addItem(_("Band (wideband lift)"), MODE_BAND)
         self._mode_combo.setToolTip(
             _(
                 "Standard: quick look, one short FFT per row.\n"
                 "Wide: averages every FFT of a row and smooths across ~8 kHz, so weak\n"
                 "wideband bursts (e.g. 9k6 FSK) show up. Reads the whole file (slower).\n"
                 "Narrow: 15 Hz resolution, for CW beacons and carriers, including\n"
-                "weak Doppler-drifting lines. Reads the whole file (slower)."
+                "weak Doppler-drifting lines. Reads the whole file (slower).\n"
+                "Band: for a wide, weak signal that only lifts the noise of its whole band\n"
+                "(e.g. a 1.5 MHz BPSK downlink). Rows are 2 s; colour is the level against\n"
+                "the recording's median (blue below, red above). Look for a warm band that\n"
+                "follows the pass (strongest near closest approach), not for a line. Needs\n"
+                '"Remove background".'
             )
         )
         self._mode_combo.currentIndexChanged.connect(self._on_mode_changed)
@@ -523,6 +531,11 @@ class SdrOverviewDialog(QDialog):
         mode = self._data.mode
         db = remove_background(self._data.power_db, mode) if bg else self._data.power_db
         self._canvas.set_image(to_rgb(db, bg, mode), self._data)
+        if mode == MODE_BAND and bg:
+            self._info.setText(
+                _("Colour range: +-%.1f dB around the median level of each frequency.")
+                % band_span_db(db)
+            )
         if mode == MODE_LORA:
             count = len(self._data.bursts)
             self._info.setText(
