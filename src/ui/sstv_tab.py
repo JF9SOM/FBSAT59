@@ -326,6 +326,8 @@ class SstvTab(QWidget):
         self._ssdv_decoder: Any | None = None  # SsdvDecoder (persistent across reconnects)
         self._gr_ssdv_decoder: Any | None = None  # SsdvDecoder(dslwp=True) for the gr mode
         self._geoscan_pictures = GeoscanPictureAssembler()  # Geoscan-5 JPEG chunks
+        self._geoscan_demod: Any | None = None  # GeoscanFskSdrDemod (Geoscan-5 live)
+        self._geoscan_demod_pipeline: Any | None = None
         self._gr_backend: Any | None = None  # GrSatellitesBackend (gr mode only)
         self._fsk_demod: Any | None = None  # FskSsdvSdrDemod (2FSK mode only)
         self._fsk_demod_pipeline: Any | None = None  # the pipeline it is subscribed to
@@ -980,6 +982,13 @@ class SstvTab(QWidget):
         if norad is not None:
             self._save_last_satellite(int(norad))
             self.satellite_selected.emit(int(norad))
+            if (
+                self._mode_combo.currentText() == _MODE_GEOSCAN_SSDV
+                and int(norad) in _GEOSCAN_SSDV_NORADS
+            ):
+                # Lobachevsky and Geoscan-5 use different decoders: restart for the new pick
+                self._stop_gr_ssdv_reception()
+                self._start_gr_ssdv()
         self._update_arica2_panel()
 
     # ------------------------------------------------------------------ #
@@ -1330,6 +1339,9 @@ class SstvTab(QWidget):
         either the tab still decodes pasted hex frames.
         """
         geoscan = self._mode_combo.currentText() == _MODE_GEOSCAN_SSDV
+        if geoscan and self._gr_mode_norad() == _GEOSCAN5_NORAD:
+            self._start_geoscan_fsk()  # its own detector: gr-satellites loses most frames
+            return
         if geoscan:
             self._ensure_ssdv_decoder()
         else:
@@ -1368,8 +1380,63 @@ class SstvTab(QWidget):
             else _("SSDV (CCSDS BPSK 9k6): waiting for ASRTU-1 frames…")
         )
 
+    def _start_geoscan_fsk(self) -> None:
+        """Geoscan-5: run the noncoherent 9600 baud FSK detector on the SDR's I/Q."""
+        if self._geoscan_demod is not None:
+            return
+        pipeline = self._find_sdr_pipeline()
+        if pipeline is None:
+            # The red "Input:" notice at the top already says this.
+            self._status_label.setText("")
+            return
+        from comms.sstv.geoscan_fsk import GeoscanFskSdrDemod
+
+        try:
+            demod = GeoscanFskSdrDemod(int(pipeline._device.sample_rate), parent=self)
+            demod.frame_received.connect(self._on_geoscan_fsk_frame)
+            demod.start()
+            self._geoscan_demod = demod  # held before subscribing so a failure is cleaned up
+            pipeline.subscribe(demod.push_samples)
+            self._geoscan_demod_pipeline = pipeline
+        except Exception:
+            logger.exception("SSDV (GEOSCAN): could not attach to the SDR pipeline")
+            self._stop_geoscan_fsk()
+            self._status_label.setText("⚠ Could not start the Geoscan FSK detector.")
+            return
+        self._ssdv_frames = 0
+        self._ssdv_packets = 0
+        self._update_raw_count()
+        self._status_label.setText("SSDV (GEOSCAN 9k6): waiting for Geoscan-5 picture frames…")
+
+    def _stop_geoscan_fsk(self) -> None:
+        """Detach and stop the Geoscan FSK detector, if running."""
+        if self._geoscan_demod_pipeline is not None and self._geoscan_demod is not None:
+            with contextlib.suppress(Exception):
+                self._geoscan_demod_pipeline.unsubscribe(self._geoscan_demod.push_samples)
+        self._geoscan_demod_pipeline = None
+        if self._geoscan_demod is not None:
+            with contextlib.suppress(Exception):
+                self._geoscan_demod.frame_received.disconnect()
+            self._geoscan_demod.stop()
+            self._geoscan_demod = None
+
+    def _on_geoscan_fsk_frame(self, raw: bytes, repairs: int) -> None:
+        """A frame from the Geoscan FSK detector: show it as hex and collect its picture chunk."""
+        self._upload_frame(raw, _GEOSCAN5_NORAD)
+        self._raw_edit.append_frame(raw)
+        self._ssdv_frames += 1
+        self._feed_geoscan_picture(raw, repairs)
+        self._update_raw_count()
+
+    def _on_geoscan_fsk_fast_frame(self, raw: bytes, seconds: float, repairs: int) -> None:
+        """One frame of a fast decode with the Geoscan FSK detector."""
+        if self._fast_job is not None:
+            with self._at_recording_time(seconds):
+                self._on_geoscan_fsk_frame(raw, repairs)
+
     def _stop_gr_ssdv_reception(self) -> None:
-        """Stop the gr_satellites subprocess, if running."""
+        """Stop the gr_satellites subprocess (and the Geoscan FSK detector), if running."""
+        self._stop_geoscan_fsk()
         if self._gr_backend is not None and self._gr_backend.is_running:
             self._gr_backend.stop()
 
@@ -1895,9 +1962,9 @@ class SstvTab(QWidget):
         if accepted:
             self._ssdv_packets += 1
 
-    def _feed_geoscan_picture(self, raw: bytes) -> None:
+    def _feed_geoscan_picture(self, raw: bytes, repairs: int = 0) -> None:
         """Geoscan-5: put the JPEG chunk in *raw* (if it is one) into its picture."""
-        picture = self._geoscan_pictures.add_frame(raw)
+        picture = self._geoscan_pictures.add_frame(raw, repairs)
         if picture is None:
             return
         self._ssdv_packets += 1
@@ -2185,7 +2252,18 @@ class SstvTab(QWidget):
         self._fast_start = start or datetime.now(UTC)
         if self._arica2_panel is not None and self._arica2_active():
             self._arica2_panel.begin_batch()
-        if self._mode_combo.currentText() in _GR_MODES:
+        if (
+            self._mode_combo.currentText() == _MODE_GEOSCAN_SSDV
+            and self._gr_mode_norad() == _GEOSCAN5_NORAD
+        ):
+            from comms.sstv.geoscan_fsk import GeoscanFskFileDecoder
+
+            if self._geoscan_demod is not None:
+                self._status_label.setText("⚠ " + _("Stop the running decoder first."))
+                return False
+            job: Any = GeoscanFskFileDecoder(path, parent=self)
+            job.frame_found.connect(self._on_geoscan_fsk_fast_frame)
+        elif self._mode_combo.currentText() in _GR_MODES:
             from comms.telemetry.gr_satellites_backend import detect_gr_satellites
             from comms.telemetry.gr_satellites_file import GrFileDecoder
 
@@ -2201,7 +2279,7 @@ class SstvTab(QWidget):
                 self._ensure_ssdv_decoder()
             else:
                 self._ensure_gr_decoder()
-            job: Any = GrFileDecoder(path, self._gr_mode_norad(), parent=self)
+            job = GrFileDecoder(path, self._gr_mode_norad(), parent=self)
             job.frame_found.connect(self._on_gr_fast_frame)
         elif self._mode_combo.currentText() == _MODE_SSDV:
             from comms.aprs.coherent_msk import CoherentMskFileDecoder

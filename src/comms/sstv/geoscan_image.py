@@ -59,6 +59,9 @@ class GeoscanPicture:
 
     image_id: bytes
     chunks: dict[int, bytes] = field(default_factory=dict)
+    # Weak bits the demodulator corrected to make each chunk's CRC pass (0 = received cleanly).
+    # When two copies of a chunk disagree the one needing fewer corrections wins.
+    repairs: dict[int, int] = field(default_factory=dict)
 
     @property
     def end_offset(self) -> int | None:
@@ -112,15 +115,23 @@ class GeoscanPictureAssembler:
         """Forget everything."""
         self.pictures.clear()
 
-    def add_frame(self, raw: bytes) -> GeoscanPicture | None:
-        """Add the chunk in *raw*; return its picture if it was new, else None."""
+    def add_frame(self, raw: bytes, repairs: int = 0) -> GeoscanPicture | None:
+        """Add the chunk in *raw*; return its picture if it changed, else None.
+
+        *repairs* is how many bits the demodulator had to correct (0 for clean frames).
+        """
         chunk = parse_geoscan_chunk(raw)
         if chunk is None:
             return None
         picture = self.pictures.setdefault(chunk.image_id, GeoscanPicture(chunk.image_id))
-        if picture.chunks.get(chunk.offset) == chunk.data:
+        old = picture.chunks.get(chunk.offset)
+        if old == chunk.data:
+            picture.repairs[chunk.offset] = min(picture.repairs.get(chunk.offset, repairs), repairs)
             return None
+        if old is not None and picture.repairs.get(chunk.offset, 0) <= repairs:
+            return None  # keep the copy that needed fewer corrections (the first on a tie)
         picture.chunks[chunk.offset] = chunk.data
+        picture.repairs[chunk.offset] = repairs
         return picture
 
     @staticmethod

@@ -1408,6 +1408,36 @@ def test_geoscan5_selects_the_geoscan_mode_and_collects_picture_chunks(
     assert "2/124 chunks" in tab._status_label.text()
 
 
+def test_geoscan5_live_uses_its_own_fsk_detector_not_gr_satellites(
+    tab: SstvTab, rc: _FakeRadioControl, fake_gr: type[_FakeGrBackend]
+) -> None:
+    pipeline = _connect_fsk_sdr(rc)
+    rc.transmitter_changed.emit({"description": "9k6 FSK", "norad_cat_id": 64891})
+    tab._mode_combo.setCurrentText("SSDV (GEOSCAN 9k6)")
+    demod = tab._geoscan_demod
+    assert demod is not None
+    assert [cb for cb in pipeline.subscribers if cb.__self__ is demod] != []
+    assert not fake_gr.instances or not fake_gr.instances[0].is_running
+    tab._mode_combo.setCurrentText("SSTV")
+    assert tab._geoscan_demod is None
+    assert [cb for cb in pipeline.subscribers if cb.__self__ is demod] == []
+
+
+def test_geoscan5_fsk_frames_reach_the_picture_assembler(tab: SstvTab) -> None:
+    from tests.test_geoscan_image import REAL_FULL
+
+    rc_norad = tab._norad
+    tab._norad = 64891
+    try:
+        tab._mode_combo.setCurrentText("SSDV (GEOSCAN 9k6)")
+        tab._on_geoscan_fsk_frame(REAL_FULL, 1)
+    finally:
+        tab._norad = rc_norad
+    (picture,) = tab._geoscan_pictures.pictures.values()
+    assert picture.repairs[1782] == 1
+    assert tab._ssdv_frames == 1
+
+
 class _FakeFileJob(QObject):
     frame_found = Signal(str, float, bytes)
     progress = Signal(float, int)
