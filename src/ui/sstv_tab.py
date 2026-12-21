@@ -55,6 +55,7 @@ from comms.arica2.image_restore import ARICA2_NORADS
 from comms.signal_clock import signal_time
 from comms.sstv.csv_import import CsvExtract, extract_from_csv, read_csv_timed_frames
 from comms.sstv.file_decoder import SOUNDFILE_AVAILABLE, load_audio_mono
+from comms.sstv.geoscan_image import GeoscanPictureAssembler
 from comms.sstv.packet_store import (
     KIND_DSLWP,
     KIND_STANDARD,
@@ -106,6 +107,8 @@ _ERMINAZ_SSDV_NORADS = (98207, 98208, 98209)  # ERMINAZ-2U, 2V, 2X
 # packets (sync 55 66 / 55 67 + CRC-32) in the frames. No SSDV frame has been received yet.
 _MODE_GEOSCAN_SSDV = "SSDV (GEOSCAN 9k6)"
 _GEOSCAN_SSDV_NORAD = 67284  # Lobachevsky
+_GEOSCAN5_NORAD = 64891  # Geoscan-5: JPEG picture chunks, not SSDV (comms.sstv.geoscan_image)
+_GEOSCAN_SSDV_NORADS = (_GEOSCAN_SSDV_NORAD, _GEOSCAN5_NORAD)
 _GR_MODES = (_MODE_GR_SSDV, _MODE_GEOSCAN_SSDV)  # the modes that run gr_satellites
 _FAST_DECODE_MODES = (_MODE_GR_SSDV, _MODE_GEOSCAN_SSDV, _MODE_FSK_SSDV, _MODE_ERMINAZ_SSDV)
 # SSDV (AX.25): only the G3RUH baud rates have a file decoder (the coherent MSK detector)
@@ -120,7 +123,7 @@ _GR_SSDV_NORAD = 61781  # ASRTU-1 (AO-123)
 _ARICA2_NORAD = 68796  # ARICA-2
 # Satellites always offered in the satellite combo: their SSDV downlinks are not (or not
 # reliably) described as SSDV in the SatNOGS transmitter list the combo is built from.
-_ALWAYS_LISTED_NORADS = (_FSK_SSDV_NORAD, _GR_SSDV_NORAD, _GEOSCAN_SSDV_NORAD)
+_ALWAYS_LISTED_NORADS = (_FSK_SSDV_NORAD, _GR_SSDV_NORAD, *_GEOSCAN_SSDV_NORADS)
 # app_settings key of the satellite picked last (restored at the next launch)
 _LAST_SAT_KEY = "sstv_last_satellite"
 # app_settings key of the mode used last (restored at the next launch)
@@ -322,6 +325,7 @@ class SstvTab(QWidget):
         self._decoder: Any | None = None  # SstvDecoder instance
         self._ssdv_decoder: Any | None = None  # SsdvDecoder (persistent across reconnects)
         self._gr_ssdv_decoder: Any | None = None  # SsdvDecoder(dslwp=True) for the gr mode
+        self._geoscan_pictures = GeoscanPictureAssembler()  # Geoscan-5 JPEG chunks
         self._gr_backend: Any | None = None  # GrSatellitesBackend (gr mode only)
         self._fsk_demod: Any | None = None  # FskSsdvSdrDemod (2FSK mode only)
         self._fsk_demod_pipeline: Any | None = None  # the pipeline it is subscribed to
@@ -484,6 +488,9 @@ class SstvTab(QWidget):
                 "Telemetry tab. Needs an SDR. No SSDV frame has been received yet. Selecting "
                 "Lobachevsky switches the mode automatically."
             )
+            + "\n\nGeoscan-5 (NORAD 64891, same mode): its pictures are JPEG data in numbered "
+            "chunks, not SSDV; they are put together by byte offset. The JPEG header chunk "
+            "has not been received yet, so no picture can be shown so far."
             + _(
                 "\n\nSSDV (ERMINAZ-2 9k6): ERMINAZ-2U (435.900 MHz) / 2V (145.920 MHz) / 2X "
                 "(145.960 MHz). CCSDS TM frames carrying SSDV space packets (APID 500), "
@@ -836,7 +843,7 @@ class SstvTab(QWidget):
         wanted = {
             _FSK_SSDV_NORAD: _MODE_FSK_SSDV,
             _GR_SSDV_NORAD: _MODE_GR_SSDV,
-            _GEOSCAN_SSDV_NORAD: _MODE_GEOSCAN_SSDV,
+            **dict.fromkeys(_GEOSCAN_SSDV_NORADS, _MODE_GEOSCAN_SSDV),
             **dict.fromkeys(_ERMINAZ_SSDV_NORADS, _MODE_ERMINAZ_SSDV),
         }.get(norad_alias.original_norad(norad) if isinstance(norad, int) else norad)
         if wanted is not None and self._mode_combo.currentText() != wanted:
@@ -856,7 +863,7 @@ class SstvTab(QWidget):
         if mode == _MODE_GR_SSDV:
             return {_GR_SSDV_NORAD}
         if mode == _MODE_GEOSCAN_SSDV:
-            return {_GEOSCAN_SSDV_NORAD}
+            return set(_GEOSCAN_SSDV_NORADS)
         if mode == _MODE_FSK_SSDV:
             return {_FSK_SSDV_NORAD}
         if mode == _MODE_ERMINAZ_SSDV:
@@ -878,7 +885,7 @@ class SstvTab(QWidget):
             norads = set(get_norads_matching(self._conn, matches))
         if mode == _MODE_SSDV:
             # These have their own modes (Lobachevsky is not AX.25 at all)
-            norads -= {_GR_SSDV_NORAD, _FSK_SSDV_NORAD, _GEOSCAN_SSDV_NORAD}
+            norads -= {_GR_SSDV_NORAD, _FSK_SSDV_NORAD, *_GEOSCAN_SSDV_NORADS}
             norads = {
                 n for n in norads if norad_alias.original_norad(n) not in _ERMINAZ_SSDV_NORADS
             }
@@ -1310,6 +1317,9 @@ class SstvTab(QWidget):
     def _gr_mode_norad(self) -> int:
         """The satellite the current gr_satellites mode decodes."""
         if self._mode_combo.currentText() == _MODE_GEOSCAN_SSDV:
+            for candidate in (self._sat_combo.currentData(), self._norad):
+                if candidate in _GEOSCAN_SSDV_NORADS:
+                    return int(candidate)
             return _GEOSCAN_SSDV_NORAD
         return _GR_SSDV_NORAD
 
@@ -1349,7 +1359,11 @@ class SstvTab(QWidget):
             backend.stop()
             return
         self._status_label.setText(
-            _("SSDV (GEOSCAN 9k6): waiting for Lobachevsky frames…")
+            (
+                "SSDV (GEOSCAN 9k6): waiting for Geoscan-5 picture frames…"
+                if self._gr_mode_norad() == _GEOSCAN5_NORAD
+                else _("SSDV (GEOSCAN 9k6): waiting for Lobachevsky frames…")
+            )
             if geoscan
             else _("SSDV (CCSDS BPSK 9k6): waiting for ASRTU-1 frames…")
         )
@@ -1365,7 +1379,10 @@ class SstvTab(QWidget):
         self._raw_edit.append_frame(raw)
         self._ssdv_frames += 1
         if self._mode_combo.currentText() == _MODE_GEOSCAN_SSDV:
-            self._feed_standard_ssdv(raw, _GEOSCAN_SSDV_NORAD)
+            if self._gr_mode_norad() == _GEOSCAN5_NORAD:
+                self._feed_geoscan_picture(raw)
+            else:
+                self._feed_standard_ssdv(raw, _GEOSCAN_SSDV_NORAD)
             self._update_raw_count()
             return
         packet = find_dslwp_packet(raw)
@@ -1878,6 +1895,18 @@ class SstvTab(QWidget):
         if accepted:
             self._ssdv_packets += 1
 
+    def _feed_geoscan_picture(self, raw: bytes) -> None:
+        """Geoscan-5: put the JPEG chunk in *raw* (if it is one) into its picture."""
+        picture = self._geoscan_pictures.add_frame(raw)
+        if picture is None:
+            return
+        self._ssdv_packets += 1
+        if picture.has_header:
+            qimg = QImage.fromData(picture.jpeg_bytes(), b"JPEG")
+            if not qimg.isNull():
+                self._on_ssdv_image(qimg)
+        self._status_label.setText(GeoscanPictureAssembler.status_text(picture))
+
     def _update_raw_count(self) -> None:
         self._raw_count_label.setText(
             _("Frames: ")
@@ -1897,6 +1926,18 @@ class SstvTab(QWidget):
             for frame in frames:
                 self._arica2_panel.add_frame(frame)
             self._arica2_panel.restore_now()
+            return
+        if (
+            self._mode_combo.currentText() == _MODE_GEOSCAN_SSDV
+            and self._gr_mode_norad() == _GEOSCAN5_NORAD
+        ):
+            self._geoscan_pictures.reset()
+            for frame in frames:
+                self._feed_geoscan_picture(frame)
+            if not self._geoscan_pictures.pictures:
+                self._status_label.setText(
+                    _("{n} frames, but none contains an SSDV packet ").format(n=len(frames))
+                )
             return
         gr_mode = self._mode_combo.currentText() == _MODE_GR_SSDV
         decoder = self._ensure_gr_decoder() if gr_mode else self._ensure_ssdv_decoder()
@@ -1932,6 +1973,7 @@ class SstvTab(QWidget):
             self._ssdv_decoder.reset()
         if self._gr_ssdv_decoder is not None:
             self._gr_ssdv_decoder.reset()
+        self._geoscan_pictures.reset()
         self._active_group.clear()
         self._ssdv_frames = 0
         self._ssdv_packets = 0

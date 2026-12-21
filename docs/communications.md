@@ -1312,6 +1312,21 @@ CC1125 フレーミング＝同期語 `0x930B51DE`・PN9・CC11xx CRC16、1 フ�
 - モード名は英語のみ（翻訳対象外）。ツールチップとステータス文は日本語訳あり。
 - テスト: `tests/test_sstv_tab.py` の「GEOSCAN 9k6 SSDV」節（自動選択・衛星一覧・起動・フレームの供給・高速デコード）。
 
+#### GEOSCAN モードの Geoscan-5（NORAD 64891）対応（2026-12-21 実装）
+
+**Geoscan-5 の画像は SSDV ではない**。2026-12-20 18:47Z の録音（GPD の DB `telemetry_log` に gr-satellites が復号済みの
+26 フレーム）から、9k6 GFSK のカメラ画像は**位置指定付きの生 JPEG チャンク**だと判明した（`src/comms/sstv/geoscan_image.py`）:
+`0f 98 <size> <info> ee 31 <画像ID 3B> <u32 LE オフセット> 02 00 <データ> 00 00 00`。データ長は `size-13`
+（満杯は 54 B）、オフセットは JPEG ファイル内の位置（54 の倍数）、最後のチャンクに `FF D9`。実フレーム 26 個は
+1 枚（全 6679 B・124 チャンク）にまとまった。`0f 98 46 05 bd 42/43` は GNSS（`geoscan.ksy`）で別物。
+
+- SSDV タブの「SSDV (GEOSCAN 9k6)」に Geoscan-5 を追加（衛星コンボは Lobachevsky と Geoscan-5。ライブ・高速デコード・
+  HEX 貼り付けに対応）。Geoscan-5 では `find_ssdv_packet` ではなく `GeoscanPictureAssembler` にチャンクを渡し、
+  JPEG ヘッダー（オフセット 0 の `FF D8`）が揃った時だけ画像を表示する。進捗は状態欄に「26/124 chunks, JPEG header missing」。
+- **未確認／限界**: 実録音の 1 回の通過ではオフセット 1782 以降の 26 チャンクだけで、JPEG ヘッダーのチャンクは一度も
+  受信できていない（このため画像はまだ 1 枚も表示できていない）。同じ画像は 1 回の通過で約 20 秒周期に 4 回送られるので、
+  IQ 録音の「高速」デコードで 4 回分を拾えばヘッダーまで揃う可能性がある（未試験）。Lobachevsky が同じ形式かも未確認。
+
 #### SSDV (2FSK 800bps) モード — HADES-SA（2026-10-12 実装）
 
 **きっかけ**: 2026-10-12 12:54 JST の HADES-SA（NORAD 68446、436.875 MHz）の IQ 録音で、TCA 付近に SSDV らしき波形が

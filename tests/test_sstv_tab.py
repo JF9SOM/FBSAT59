@@ -1360,7 +1360,7 @@ def test_lobachevsky_is_listed_only_in_the_geoscan_mode(
     conn.execute("INSERT INTO transmitters VALUES ('u', 67284, 'Mode U - SSDV', 'SSDV', NULL, 1)")
     conn.commit()
     assert 67284 not in tab._mode_norads("SSDV (AX.25)")
-    assert tab._mode_norads("SSDV (GEOSCAN 9k6)") == {67284}
+    assert tab._mode_norads("SSDV (GEOSCAN 9k6)") == {67284, 64891}
 
 
 def test_geoscan_mode_starts_gr_satellites_for_lobachevsky(
@@ -1387,6 +1387,25 @@ def test_geoscan_frames_feed_the_standard_ssdv_decoder(
     assert tab._ssdv_decoder is not None
     assert tab._ssdv_decoder.packet_count == 2
     assert tab._gr_ssdv_decoder is None  # the CCSDS decoder is not used
+
+
+def test_geoscan5_selects_the_geoscan_mode_and_collects_picture_chunks(
+    tab: SstvTab, rc: _FakeRadioControl, fake_gr: type[_FakeGrBackend]
+) -> None:
+    from tests.test_geoscan_image import REAL_FULL, REAL_LAST
+
+    rc.transmitter_changed.emit({"description": "9k6 FSK", "norad_cat_id": 64891})
+    assert tab._mode_combo.currentText() == "SSDV (GEOSCAN 9k6)"
+    _connect_gr_sdr(rc)
+    tab._mode_combo.setCurrentText("SSDV (GEOSCAN 9k6)")
+    assert tab._gr_mode_norad() == 64891
+    tab._on_gr_frame(REAL_FULL)
+    tab._on_gr_frame(REAL_LAST)
+    tab._on_gr_frame(bytes.fromhex("0f984605bd43") + bytes(66))  # GNSS frame: ignored
+    (picture,) = tab._geoscan_pictures.pictures.values()
+    assert sorted(picture.chunks) == [1782, 6642]
+    assert tab._ssdv_packets == 2
+    assert "2/124 chunks" in tab._status_label.text()
 
 
 class _FakeFileJob(QObject):
