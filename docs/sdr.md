@@ -2248,3 +2248,10 @@ SDR Control の周波数欄・矢印（トランスポンダー未選択の自�
 オフセット ≠ 0 なら HW を「周波数＋オフセット」に合わせ、追尾目標を周波数にして NCO で戻す（画面の周波数は入力値のまま）。
 オフセットは `SdrRigAdapter.attach_pipeline()` が `pipeline.set_lo_offset()` で渡す（録音再生・サンプルレートに収まらない場合は 0）。
 設定は Rig Settings の 1 か所のみ。変更は再接続で反映。実機未確認。
+
+### IQ 録音の int16 変換（2026-12-21）
+
+`python scripts/iq_wav_to_int16.py <録音>.iq.wav` が、float32 の WAV を「ヘッダーなし・int16 リトルエンディアン・I/Q 交互」
+（東京科学大 OrigamiSat-2 チームの GNU Radio 録音と同じ形式、スケール 32768）へ変換する（本体は `src/sdr/iq_export.py`、
+ブロック単位なので数 GB でも可）。出力の隣に説明の `.txt` を書く。**アプリの録音は Doppler 補正済み（信号が 0 Hz）**で、
+ファイルの中心は公称周波数ではなく「その時点の予測受信周波数」。
