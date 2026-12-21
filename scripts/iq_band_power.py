@@ -176,7 +176,7 @@ def main() -> int:
                     f"{r.delta_db:+.2f} dB (+-{r.sigma_db:.2f}, {r.significance:.1f} sigma)"
                 )
         print(
-            'A real signal lifts the signal band and "signal - reference", not the reference band.\n'
+            'A real signal lifts the signal band and "signal - reference", not the reference.\n'
             'Both bands drift together (receiver noise): judge by "signal - reference".'
         )
     png = _plot(wav, res, elev, tx)
