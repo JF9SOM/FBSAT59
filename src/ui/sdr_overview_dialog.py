@@ -365,7 +365,10 @@ class SdrOverviewDialog(QDialog):
         self._data: OverviewData | None = None
         # Computed images per display mode (switching back is instant) and the
         # cancel flag of the read currently running.
-        self._cache: dict[str, OverviewData] = {}
+        self._cache: dict[tuple[str, bool], OverviewData] = {}
+        # Per display mode: remove strong narrow lines (the SDR's LO spike)? Band mode
+        # starts with it on, the others off.
+        self._spikes_pref: dict[str, bool] = {MODE_BAND: True}
         self._mode = MODE_STANDARD
         self._cancel = threading.Event()
 
@@ -414,6 +417,17 @@ class SdrOverviewDialog(QDialog):
         self._save_btn.setEnabled(False)
         self._save_btn.clicked.connect(self._on_save)
         top.addWidget(self._bg_check)
+        self._spike_check = QCheckBox(_("Hide strong spikes"))
+        self._spike_check.setToolTip(
+            _(
+                "Remove very strong, narrow lines such as the SDR's own LO spike, so they\n"
+                "do not dominate the picture. Display only; the recording is untouched.\n"
+                "A real strong carrier (e.g. a CW beacon) is hidden too."
+            )
+        )
+        self._spike_check.setChecked(self._spikes_pref.get(mode, False))
+        self._spike_check.toggled.connect(self._on_spikes_toggled)
+        top.addWidget(self._spike_check)
         top.addStretch()
         top.addWidget(self._save_btn)
         v.addLayout(top)
@@ -461,6 +475,14 @@ class SdrOverviewDialog(QDialog):
         # The mode is already the one being read, so this starts no second read.
         self._mode_combo.setCurrentIndex(self._mode_combo.findData(mode))
 
+    def _spikes(self, mode: str) -> bool:
+        """Whether the image of *mode* is built with the strong spikes removed."""
+        return self._spikes_pref.get(mode, False)
+
+    def _on_spikes_toggled(self, checked: bool) -> None:
+        self._spikes_pref[self._mode] = checked
+        self._load_mode(self._mode, force=True)
+
     def _start_read(self, mode: str) -> None:
         """Read the file for *mode* in a background thread (stops any read still running)."""
         self._cancel.set()
@@ -469,14 +491,26 @@ class SdrOverviewDialog(QDialog):
         self._bar.setValue(0)
         self._bar.show()
         threading.Thread(
-            target=self._work, args=(mode, self._cancel), name="sdr-overview", daemon=True
+            target=self._work,
+            args=(mode, self._spikes(mode), self._cancel),
+            name="sdr-overview",
+            daemon=True,
         ).start()
 
     def _on_mode_changed(self) -> None:
         mode = str(self._mode_combo.currentData())
         if mode == self._mode:
             return
-        cached = self._cache.get(mode)
+        self._spike_check.blockSignals(True)
+        self._spike_check.setChecked(self._spikes(mode))
+        self._spike_check.blockSignals(False)
+        self._load_mode(mode)
+
+    def _load_mode(self, mode: str, force: bool = False) -> None:
+        """Show *mode* (with its spike setting): from the cache, or read it in the background."""
+        if mode == self._mode and not force:
+            return
+        cached = self._cache.get((mode, self._spikes(mode)))
         if cached is not None:
             self._cancel.set()
             self._mode = mode
@@ -493,7 +527,7 @@ class SdrOverviewDialog(QDialog):
         with_offset = self._click_combo.currentData() == CLICK_TIME_AND_OFFSET
         self.seek_requested.emit(position_s, offset_hz, bool(with_offset))
 
-    def _work(self, mode: str, cancel: threading.Event) -> None:
+    def _work(self, mode: str, spikes: bool, cancel: threading.Event) -> None:
         """Background thread: read the file and build the spectrogram."""
         try:
             data = compute_overview(
@@ -501,6 +535,7 @@ class SdrOverviewDialog(QDialog):
                 progress=lambda f: None if cancel.is_set() else self._progress.emit(int(f * 100)),
                 cancelled=cancel.is_set,
                 mode=mode,
+                spikes=spikes,
             )
         except Exception as exc:
             logger.warning("SdrOverviewDialog: %s failed: %s", self._path, exc)
@@ -512,8 +547,9 @@ class SdrOverviewDialog(QDialog):
 
     def _on_finished(self, data: object) -> None:
         assert isinstance(data, OverviewData)
-        self._cache[data.mode] = data
-        if data.mode != self._mode:
+        spikes = data.spikes
+        self._cache[(data.mode, spikes)] = data
+        if data.mode != self._mode or spikes != self._spikes(self._mode):
             return
         self._data = data
         self._bar.hide()

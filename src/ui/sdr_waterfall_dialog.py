@@ -63,6 +63,7 @@ from PySide6.QtWidgets import (
 
 from i18n import _
 from sdr.burst_detector import BurstRow, RowKind
+from sdr.spikes import suppress_spikes
 
 # Shared frequency-axis width for both the spectrum trace and the
 # waterfall image below it.
@@ -323,6 +324,14 @@ class SdrWaterfallDialog(QDialog):
         )
         self._burst_chk.toggled.connect(self._on_burst_toggled)
         ctrl_row.addWidget(self._burst_chk)
+        self._spike_chk = QCheckBox(_("Hide spikes"))
+        self._spike_chk.setToolTip(
+            _(
+                "Hide very strong, narrow lines such as the SDR's own LO spike in this\n"
+                "display only. A real strong carrier (e.g. a CW beacon) is hidden too."
+            )
+        )
+        ctrl_row.addWidget(self._spike_chk)
         ctrl_row.addStretch()
         self._burst_label = QLabel("")
         self._burst_label.setStyleSheet("color:#ff3b30; font-weight:bold;")
@@ -438,6 +447,8 @@ class SdrWaterfallDialog(QDialog):
             return
         freqs = np.array([p[0] for p in points], dtype=np.float32)
         powers = np.array([p[1] for p in points], dtype=np.float32)
+        if self._spike_chk.isChecked():
+            powers = suppress_spikes(powers).astype(np.float32)
         if self._history and len(powers) != len(self._history[-1]):
             self._history.clear()
         self._history.append(powers)
@@ -477,6 +488,8 @@ class SdrWaterfallDialog(QDialog):
             return
 
         powers = row.power_dbfs
+        if self._spike_chk.isChecked():
+            powers = suppress_spikes(powers).astype(np.float32)
         if self._history and len(powers) != len(self._history[-1]):
             self._history.clear()
             self._row_meta.clear()

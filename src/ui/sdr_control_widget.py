@@ -34,6 +34,7 @@ from PySide6.QtCore import (
 )
 from PySide6.QtGui import QColor, QPen
 from PySide6.QtWidgets import (
+    QCheckBox,
     QComboBox,
     QDateTimeEdit,
     QDoubleSpinBox,
@@ -55,6 +56,7 @@ from i18n import _
 from sdr import SOAPY_AVAILABLE
 from sdr.overview import MODE_STANDARD
 from sdr.recorder import CLIP_WARN_FRACTION
+from sdr.spikes import suppress_spikes
 from ui.sdr_overview_dialog import CLICK_TIME_AND_OFFSET, SdrOverviewDialog
 from ui.sdr_waterfall_dialog import SdrWaterfallDialog
 
@@ -553,6 +555,14 @@ class SdrControlWidget(QWidget):
         # already shows the same live value (both were driven by the same
         # _on_center_freq() tick), and the tab is short on vertical space.
         v.addWidget(chart_view)
+        self._spike_check = QCheckBox(_("Hide strong spikes"))
+        self._spike_check.setToolTip(
+            _(
+                "Hide very strong, narrow lines such as the SDR's own LO spike in this\n"
+                "display. The signal itself, recordings and decoders are unchanged."
+            )
+        )
+        v.addWidget(self._spike_check)
         return grp
 
     def _on_freq_edited(self) -> None:
@@ -921,6 +931,8 @@ class SdrControlWidget(QWidget):
         # Average in the linear power domain so noise flattens out while a
         # real signal keeps its true height; a single FFT scatters the noise
         # floor by several dB and buries weak peaks.
+        if self._spike_check.isChecked():
+            power_db = suppress_spikes(power_db).astype(np.float64)
         linear = np.power(10.0, power_db / 10.0)
         if self._spec_avg is None or self._spec_avg.shape != linear.shape:
             self._spec_avg = linear

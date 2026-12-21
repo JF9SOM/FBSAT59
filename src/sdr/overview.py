@@ -24,6 +24,7 @@ import numpy as np
 from comms.telemetry.iq_wav import iter_iq_blocks, read_wav_info
 from comms.telemetry.lora_fields import LORA_SATELLITES
 from comms.telemetry.lora_phy import LoraBurst, detect_stream
+from sdr.spikes import suppress_spikes
 
 # FFT length per row and the number of display columns after pooling.
 FFT_SIZE = 2048
@@ -97,6 +98,7 @@ class OverviewData:
     duration_s: float
     mode: str = MODE_STANDARD
     bursts: tuple[LoraBurst, ...] = ()  # LORA mode only, around the recording's centre
+    spikes: bool = False  # built with the strong narrow lines removed
 
 
 def _open_iq(path: Path) -> tuple[np.memmap, float]:
@@ -158,8 +160,13 @@ def _compute_averaged(
     mode: str,
     progress: Callable[[float], None] | None,
     cancelled: Callable[[], bool] | None,
+    spikes: bool = False,
 ) -> OverviewData | None:
-    """WIDE / NARROW image: every FFT inside a row is averaged (power domain)."""
+    """WIDE / NARROW / BAND image: every FFT inside a row is averaged (power domain).
+
+    With *spikes* True, strong narrow lines (the SDR's LO spike) are removed row by row
+    before the smoothing, so they neither stripe the image nor stretch its colour scale.
+    """
     scale = 1.0 if mm.dtype.kind == "f" else 1.0 / 32768.0
     n_samples = len(mm) // 2
     duration = n_samples / rate
@@ -183,7 +190,11 @@ def _compute_averaged(
         spec = np.fft.fftshift(np.fft.fft(seg, axis=1), axes=1)
         p = (spec.real**2 + spec.imag**2).mean(axis=0).reshape(DISPLAY_BINS, pool)
         # NARROW keeps the peak of each pooled group so a 15 Hz line is not diluted.
-        rows[r] = p.max(axis=1) if mode == MODE_NARROW else p.mean(axis=1)
+        row = p.max(axis=1) if mode == MODE_NARROW else p.mean(axis=1)
+        if spikes:
+            row_db = suppress_spikes(10.0 * np.log10(row + 1e-20))
+            row = np.power(10.0, row_db / 10.0)
+        rows[r] = row
         if progress is not None and r % 16 == 0:
             progress(min(1.0, (r + 1) / n_rows))
     if mode in (MODE_WIDE, MODE_BAND):
@@ -218,13 +229,14 @@ def _detect_lora(
     return tuple(sorted(found, key=lambda b: b.seconds))
 
 
-def compute_overview(
+def _compute_overview(
     path: Path,
     progress: Callable[[float], None] | None = None,
     cancelled: Callable[[], bool] | None = None,
     mode: str = MODE_STANDARD,
+    spikes: bool = False,
 ) -> OverviewData | None:
-    """Build the whole-recording spectrogram; None if *cancelled* returned True."""
+    """Implementation of :func:`compute_overview`."""
     mm, rate = _open_iq(path)
     if mode == MODE_LORA:
         # First half of the progress bar: the image; second half: the detection.
@@ -233,13 +245,13 @@ def compute_overview(
                 return None
             return lambda f: progress(start + 0.5 * f)
 
-        image = _compute_averaged(mm, rate, MODE_WIDE, half(0.0), cancelled)
+        image = _compute_averaged(mm, rate, MODE_WIDE, half(0.0), cancelled, spikes)
         bursts = None if image is None else _detect_lora(path, half(0.5), cancelled)
         if image is None or bursts is None:
             return None
         return replace(image, mode=MODE_LORA, bursts=bursts)
     if mode in (MODE_WIDE, MODE_NARROW, MODE_BAND):
-        return _compute_averaged(mm, rate, mode, progress, cancelled)
+        return _compute_averaged(mm, rate, mode, progress, cancelled, spikes)
     scale = 1.0 if mm.dtype.kind == "f" else 1.0 / 32768.0
     n_samples = len(mm) // 2
     duration = n_samples / rate
@@ -266,6 +278,8 @@ def compute_overview(
         rows[b0 : b0 + len(idx)] = 10.0 * np.log10(p + 1e-20)
         if progress is not None:
             progress(min(1.0, (b0 + len(idx)) / len(starts)))
+    if spikes:
+        rows = suppress_spikes(rows).astype(np.float32)
     return OverviewData(rows, rate, hop / rate, duration)
 
 
@@ -350,3 +364,19 @@ def to_rgb(power_db: np.ndarray, background_removed: bool, mode: str = MODE_STAN
     f = (t - i0)[..., None]
     rgb = _STOPS[i0] * (1.0 - f) + _STOPS[i0 + 1] * f
     return np.ascontiguousarray(rgb.astype(np.uint8))
+
+
+def compute_overview(
+    path: Path,
+    progress: Callable[[float], None] | None = None,
+    cancelled: Callable[[], bool] | None = None,
+    mode: str = MODE_STANDARD,
+    spikes: bool = False,
+) -> OverviewData | None:
+    """Build the whole-recording spectrogram; None if *cancelled* returned True.
+
+    *spikes* removes strong narrow lines (see sdr.spikes). STANDARD mode applies it to
+    the finished rows; the averaged modes do it before their smoothing.
+    """
+    data = _compute_overview(path, progress, cancelled, mode, spikes)
+    return None if data is None else replace(data, spikes=spikes)
