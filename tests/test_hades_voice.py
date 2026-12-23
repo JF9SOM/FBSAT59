@@ -263,7 +263,7 @@ def test_idle_tick_completes_the_message(tab: DigitalVoiceTab) -> None:
 
 def test_tab_has_a_mode_box_with_the_2fsk_modes(tab: DigitalVoiceTab) -> None:
     assert [tab._mode_combo.itemText(i) for i in range(tab._mode_combo.count())] == [
-        "2FSK 800/200bps",
+        "HADES-SA 2FSK 800/200bps",
         "UNNE-1B 2FSK 200bps",
     ]
 

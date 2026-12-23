@@ -58,7 +58,7 @@ from i18n import _
 
 logger = logging.getLogger(__name__)
 
-_MODE_FSK = "2FSK 800/200bps"
+_MODE_FSK = "HADES-SA 2FSK 800/200bps"
 _MODE_UNNE1B = "UNNE-1B 2FSK 200bps"
 # app_settings key of the Speed choice (Normal / Fast) for IQ recordings
 _DECODE_SPEED_KEY = "voice_decode_speed"
@@ -195,7 +195,7 @@ class DigitalVoiceTab(QWidget):
         top.addWidget(QLabel(_("Mode:")))
         self._mode_combo = QComboBox()
         self._mode_combo.addItems([_MODE_FSK, _MODE_UNNE1B])
-        self._mode_combo.setFixedWidth(190)
+        self._mode_combo.setFixedWidth(210)
         self._mode_combo.currentTextChanged.connect(self._on_mode_changed)
         top.addWidget(self._mode_combo)
         top.addSpacing(16)
