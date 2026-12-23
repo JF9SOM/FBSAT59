@@ -39,6 +39,8 @@ FRAME_BITS = 28
 PACKET_SECONDS = 0.4
 VOICE_SIZE = 37
 VOICE_TYPE = 11
+# UNNE-1B (address 12) sends the same packet with type/address 0xFC (type 15) and no CRC.
+UNNE1B_HEADER = 0xFC
 _BODY_BYTES = 38  # size, type/address, number, 35 data bytes
 _NEED_BITS = 16 + 8 * _BODY_BYTES
 _MAX_SYNC_ERRORS = 1
@@ -51,6 +53,10 @@ SLOW_BAUD = 200
 # Tone spacings tried for the 200 bps downlink (nominal 1125 Hz; 1150-1190 Hz was measured).
 _SLOW_SEPARATIONS = tuple(float(v) for v in range(1050, 1260, 10))
 SLOW_PACKET_SECONDS = 1.6  # time on the air of one packet at 200 bps
+# UNNE-1B's 200 bps voice (seen 2026-12-23) has its two tones about 1.7 kHz apart.
+_UNNE1B_SEPARATIONS = tuple(float(v) for v in range(1600, 1810, 10))
+PROFILE_HADES_SA = "hades-sa"
+PROFILE_UNNE1B = "unne-1b"
 
 
 class VoicePacket(NamedTuple):
@@ -77,9 +83,15 @@ def codec2_frames(data: bytes) -> list[bytes]:
     return [raw[i : i + 4] for i in range(0, len(raw), 4)]
 
 
-def parse_body(body: bytes, t: float = 0.0) -> VoicePacket | None:
-    """A voice packet from the 38 bytes after the sync word, or None if it is not one."""
-    if len(body) < _BODY_BYTES or body[0] != VOICE_SIZE or body[1] >> 4 != VOICE_TYPE:
+def parse_body(body: bytes, t: float = 0.0, header: int | None = None) -> VoicePacket | None:
+    """A voice packet from the 38 bytes after the sync word, or None if it is not one.
+
+    By default any type 11 packet (HADES-SA) is taken; with *header* set, only a packet
+    whose type/address byte equals it (UNNE-1B: 0xFC).
+    """
+    if len(body) < _BODY_BYTES or body[0] != VOICE_SIZE:
+        return None
+    if (body[1] != header) if header is not None else (body[1] >> 4 != VOICE_TYPE):
         return None
     if body[2] > _MAX_NUMBER:
         return None
@@ -140,7 +152,11 @@ def _refine(
 
 
 def _decode(
-    seg: np.ndarray, baud: float, separations: tuple[float, ...] | None, interval_s: float
+    seg: np.ndarray,
+    baud: float,
+    separations: tuple[float, ...] | None,
+    interval_s: float,
+    header: int | None = None,
 ) -> list[VoicePacket]:
     """Decode one window of I/Q at fsk.WORK_RATE, 2FSK at *baud*, into voice packets."""
     sps = fsk.WORK_RATE / baud
@@ -173,7 +189,7 @@ def _decode(
         if int(np.count_nonzero(bits[:16] != fsk.SYNC_BITS)) > _MAX_SYNC_ERRORS:
             continue
         start = (phase + index * sps) / fsk.WORK_RATE
-        packet = parse_body(np.packbits(bits[16:]).tobytes(), start)
+        packet = parse_body(np.packbits(bits[16:]).tobytes(), start, header)
         if packet is not None:
             out.append(packet._replace(interval_s=interval_s))
     return out
@@ -189,15 +205,22 @@ def decode_window_slow(seg: np.ndarray) -> list[VoicePacket]:
     return _decode(seg, SLOW_BAUD, _SLOW_SEPARATIONS, SLOW_PACKET_SECONDS)
 
 
+def decode_window_unne1b(seg: np.ndarray) -> list[VoicePacket]:
+    """Decode one window of I/Q at fsk.WORK_RATE into UNNE-1B voice packets (200 bps)."""
+    return _decode(seg, SLOW_BAUD, _UNNE1B_SEPARATIONS, SLOW_PACKET_SECONDS, UNNE1B_HEADER)
+
+
 class FskVoiceStream:
     """Feeds arbitrary I/Q blocks to the voice demodulator.
 
-    Both downlinks (800 bps and 200 bps) are tried on every window: only one of them is on
-    the air at a time, and a window without that signal yields nothing.
+    Both HADES-SA downlinks (800 bps and 200 bps) are tried on every window: only one of
+    them is on the air at a time, and a window without that signal yields nothing. With
+    ``profile=PROFILE_UNNE1B`` only UNNE-1B's 200 bps voice (type/address 0xFC) is decoded.
     """
 
-    def __init__(self, sample_rate: float) -> None:
+    def __init__(self, sample_rate: float, profile: str = PROFILE_HADES_SA) -> None:
         self._rate = float(sample_rate)
+        self._profile = profile
         self._decimator = fsk.Decimator(self._rate)
         self._buf = np.zeros(0, dtype=np.complex64)
         self._buf_start_s = 0.0  # stream time of self._buf[0]
@@ -212,10 +235,11 @@ class FskVoiceStream:
         out: list[VoicePacket] = []
         while len(self._buf) >= fsk._WINDOW:
             window = self._buf[: fsk._WINDOW]
-            out.extend(
-                p._replace(t=p.t + self._buf_start_s)
-                for p in decode_window(window) + decode_window_slow(window)
-            )
+            if self._profile == PROFILE_UNNE1B:
+                found = decode_window_unne1b(window)
+            else:
+                found = decode_window(window) + decode_window_slow(window)
+            out.extend(p._replace(t=p.t + self._buf_start_s) for p in found)
             self._buf = self._buf[fsk._STEP :]
             self._buf_start_s += fsk._STEP / fsk.WORK_RATE
         return out
@@ -227,9 +251,11 @@ class FskVoiceSdrDemod(QThread):
     # number, 35 data bytes, stream time, seconds between two packets on the air
     packet_received: Signal = Signal(int, bytes, float, float)
 
-    def __init__(self, sample_rate: int, parent: Any = None) -> None:
+    def __init__(
+        self, sample_rate: int, parent: Any = None, profile: str = PROFILE_HADES_SA
+    ) -> None:
         super().__init__(parent)
-        self._stream = FskVoiceStream(sample_rate)
+        self._stream = FskVoiceStream(sample_rate, profile)
         self._q: queue.Queue[np.ndarray] = queue.Queue(maxsize=256)
         self._stop_event = threading.Event()
 
@@ -269,9 +295,10 @@ class FskVoiceFileDecoder(QThread):
 
     _PROGRESS_INTERVAL_S = 0.25
 
-    def __init__(self, path: Any, parent: Any = None) -> None:
+    def __init__(self, path: Any, parent: Any = None, profile: str = PROFILE_HADES_SA) -> None:
         super().__init__(parent)
         self._path = path
+        self._profile = profile
         self._cancel = threading.Event()
 
     def cancel(self) -> None:
@@ -290,7 +317,7 @@ class FskVoiceFileDecoder(QThread):
         except (WavError, ValueError) as exc:
             self.failed.emit(str(exc))
             return
-        stream = FskVoiceStream(info.sample_rate)
+        stream = FskVoiceStream(info.sample_rate, self._profile)
         started = last_report = time.monotonic()
         packets = 0
         done = 0

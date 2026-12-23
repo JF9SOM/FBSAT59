@@ -44,6 +44,8 @@ from comms.voice import codec2, recognize, translate
 from comms.voice.csv_import import UNNE1B_HEADER, extract_voice_from_csv
 from comms.voice.hades_voice import (
     PACKET_SECONDS,
+    PROFILE_HADES_SA,
+    PROFILE_UNNE1B,
     FskVoiceFileDecoder,
     FskVoiceSdrDemod,
     PcmMessage,
@@ -57,6 +59,7 @@ from i18n import _
 logger = logging.getLogger(__name__)
 
 _MODE_FSK = "2FSK 800/200bps"
+_MODE_UNNE1B = "UNNE-1B 2FSK 200bps"
 # app_settings key of the Speed choice (Normal / Fast) for IQ recordings
 _DECODE_SPEED_KEY = "voice_decode_speed"
 # app_settings keys of the translation target language and the auto-translate checkbox
@@ -191,8 +194,8 @@ class DigitalVoiceTab(QWidget):
         top = QHBoxLayout()
         top.addWidget(QLabel(_("Mode:")))
         self._mode_combo = QComboBox()
-        self._mode_combo.addItems([_MODE_FSK])
-        self._mode_combo.setFixedWidth(150)
+        self._mode_combo.addItems([_MODE_FSK, _MODE_UNNE1B])
+        self._mode_combo.setFixedWidth(190)
         self._mode_combo.currentTextChanged.connect(self._on_mode_changed)
         top.addWidget(self._mode_combo)
         top.addSpacing(16)
@@ -433,6 +436,12 @@ class DigitalVoiceTab(QWidget):
             if hasattr(rc, sig):
                 getattr(rc, sig).connect(slot)
 
+    def _profile(self) -> str:
+        """Demodulator profile for the selected Mode."""
+        return (
+            PROFILE_UNNE1B if self._mode_combo.currentText() == _MODE_UNNE1B else PROFILE_HADES_SA
+        )
+
     def _on_mode_changed(self, _mode: str) -> None:
         self._stop_reception()
         self._start_reception()
@@ -470,7 +479,9 @@ class DigitalVoiceTab(QWidget):
         if pipeline is None:
             return
         try:
-            demod = FskVoiceSdrDemod(int(pipeline._device.sample_rate), parent=self)
+            demod = FskVoiceSdrDemod(
+                int(pipeline._device.sample_rate), parent=self, profile=self._profile()
+            )
             demod.packet_received.connect(self._on_demod_packet)
             demod.start()
             self._demod = demod  # held before subscribing so a failure is cleaned up
@@ -508,8 +519,12 @@ class DigitalVoiceTab(QWidget):
 
     def _on_demod_packet(self, number: int, data: bytes, t: float, interval_s: float) -> None:
         """A packet from the 2FSK demodulator (800 bps or 200 bps downlink)."""
-        self._on_packet(number, data, t, interval_s=interval_s)
-        self._upload_packet(number, data, t)
+        unne1b = self._profile() == PROFILE_UNNE1B
+        self._on_packet(
+            number, data, t, interval_s=interval_s, header=UNNE1B_HEADER if unne1b else None
+        )
+        if not unne1b:  # the upload is HADES-SA's (NORAD 68446)
+            self._upload_packet(number, data, t)
 
     def _on_packet(
         self,
@@ -518,8 +533,11 @@ class DigitalVoiceTab(QWidget):
         t: float | None = None,
         trusted: bool = False,
         interval_s: float = PACKET_SECONDS,
+        header: int | None = None,
     ) -> None:
-        raw = bytes([37, 0xFC if trusted else 0xB3, number]) + unmask(data)
+        if header is None:
+            header = 0xFC if trusted else 0xB3
+        raw = bytes([37, header, number]) + unmask(data)
         self._raw_edit.appendPlainText(
             f"{datetime.now(UTC):%H:%M:%S}  #{number:02d}  {raw.hex(' ').upper()}"
         )
@@ -906,7 +924,7 @@ class DigitalVoiceTab(QWidget):
         from sdr.file_device import parse_start_time_from_filename
 
         self._fast_start = parse_start_time_from_filename(str(path))
-        job = FskVoiceFileDecoder(path, parent=self)
+        job = FskVoiceFileDecoder(path, parent=self, profile=self._profile())
         job.packet_found.connect(self._on_fast_packet)
         job.progress.connect(self._on_fast_progress)
         job.decoded.connect(self._on_fast_done)

@@ -261,9 +261,10 @@ def test_idle_tick_completes_the_message(tab: DigitalVoiceTab) -> None:
     assert "receiving" not in tab._list.item(0).text()
 
 
-def test_tab_has_a_mode_box_with_the_2fsk_mode(tab: DigitalVoiceTab) -> None:
+def test_tab_has_a_mode_box_with_the_2fsk_modes(tab: DigitalVoiceTab) -> None:
     assert [tab._mode_combo.itemText(i) for i in range(tab._mode_combo.count())] == [
-        "2FSK 800/200bps"
+        "2FSK 800/200bps",
+        "UNNE-1B 2FSK 200bps",
     ]
 
 
@@ -827,3 +828,38 @@ def test_csv_import_groups_merges_and_adds_messages(
     assert tab._list.item(0).text().startswith("2026-12-11 10:00:01 UTC")
     assert tab._list.item(0).message.packets[0] == first
     assert tab._list.item(0).message.missing == []
+
+
+def test_parse_body_header_selects_unne1b_packets() -> None:
+    body = bytes([37, 0xFC, 3]) + make_body(3)[3:]
+    assert parse_body(body) is None  # not type 11
+    packet = parse_body(body, header=0xFC)
+    assert packet is not None and packet.number == 3
+    assert parse_body(make_body(3), header=0xFC) is None  # a HADES-SA packet
+
+
+def test_unne1b_profile_decodes_the_wide_200_bps_downlink() -> None:
+    pytest.importorskip("scipy")
+    from comms.voice.hades_voice import (
+        PROFILE_HADES_SA,
+        PROFILE_UNNE1B,
+        SLOW_PACKET_SECONDS,
+        FskVoiceStream,
+    )
+
+    bodies = [bytes([37, 0xFC, n]) + make_body(n)[3:] for n in range(5)]
+    iq = np.concatenate(
+        [_fsk(bodies, baud=200, shift=1700.0), np.zeros(10 * FS, dtype=np.complex64)]
+    )
+
+    def run(profile: str) -> list[Any]:
+        stream = FskVoiceStream(FS, profile)
+        got: list[Any] = []
+        for a in range(0, len(iq), FS // 4):
+            got.extend(stream.feed(iq[a : a + FS // 4]))
+        return got
+
+    got = run(PROFILE_UNNE1B)
+    assert {p.number for p in got} == set(range(5))
+    assert all(p.interval_s == SLOW_PACKET_SECONDS for p in got)
+    assert run(PROFILE_HADES_SA) == []
