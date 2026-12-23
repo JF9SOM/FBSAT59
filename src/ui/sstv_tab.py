@@ -56,6 +56,7 @@ from comms.signal_clock import signal_time
 from comms.sstv.csv_import import CsvExtract, extract_from_csv, read_csv_timed_frames
 from comms.sstv.file_decoder import SOUNDFILE_AVAILABLE, load_audio_mono
 from comms.sstv.geoscan_image import GeoscanPictureAssembler
+from comms.sstv.marina_image import MarinaPictureAssembler
 from comms.sstv.packet_store import (
     KIND_DSLWP,
     KIND_STANDARD,
@@ -121,6 +122,9 @@ _GR_SSDV_NORAD = 61781  # ASRTU-1 (AO-123)
 # Listed in SSDV (AX.25) mode although SatNOGS does not describe its downlink as SSDV: its
 # 4800 baud G3RUH frames are received and stored here like any other AX.25 SSDV source.
 _ARICA2_NORAD = 68796  # ARICA-2
+# Marina (OM9MAR, 9600 baud AX.25): its pictures are not SSDV but numbered base64 packets
+# (comms.sstv.marina_image); they come through this mode's AX.25 frames.
+_MARINA_NORAD = 69920
 # Satellites always offered in the satellite combo: their SSDV downlinks are not (or not
 # reliably) described as SSDV in the SatNOGS transmitter list the combo is built from.
 _ALWAYS_LISTED_NORADS = (_FSK_SSDV_NORAD, _GR_SSDV_NORAD, *_GEOSCAN_SSDV_NORADS)
@@ -326,6 +330,7 @@ class SstvTab(QWidget):
         self._ssdv_decoder: Any | None = None  # SsdvDecoder (persistent across reconnects)
         self._gr_ssdv_decoder: Any | None = None  # SsdvDecoder(dslwp=True) for the gr mode
         self._geoscan_pictures = GeoscanPictureAssembler()  # Geoscan-5 JPEG chunks
+        self._marina_pictures = MarinaPictureAssembler()  # Marina IMG packets
         self._geoscan_demod: Any | None = None  # GeoscanFskSdrDemod (Geoscan-5 live)
         self._geoscan_demod_pipeline: Any | None = None
         self._gr_backend: Any | None = None  # GrSatellitesBackend (gr mode only)
@@ -475,6 +480,9 @@ class SstvTab(QWidget):
                 "SSDV (AX.25): 1200 / 4800 / 9600 baud AX.25 packets through Direwolf "
                 "(Rig + sound card, or SDR). Listed with SSDV: LAPAN-A2 (1200 baud AFSK). "
                 "Not yet verified with a real reception.\n"
+                "Marina (NORAD 69920, 9600 baud): its pictures are numbered base64 "
+                "packets (IMG,…), not SSDV; they are put together here. Not yet verified "
+                "with a real reception.\n"
                 "\n"
                 "SSDV (CCSDS BPSK 9k6): ASRTU-1 / AO-123 (NORAD 61781) 436.210 MHz, "
                 "decoded by gr-satellites. Needs an SDR.\n"
@@ -891,7 +899,7 @@ class SstvTab(QWidget):
             norads = {
                 n for n in norads if norad_alias.original_norad(n) not in _ERMINAZ_SSDV_NORADS
             }
-            norads.add(_ARICA2_NORAD)
+            norads.update((_ARICA2_NORAD, _MARINA_NORAD))
         return norads
 
     def _populate_sat_combo(self, prefer_norad: int = 0) -> None:
@@ -1947,7 +1955,20 @@ class SstvTab(QWidget):
         if self._arica2_panel is not None and self._arica2_active():
             self._arica2_panel.add_frame(raw)
         self._feed_standard_ssdv(raw, self._norad)
+        self._feed_marina_picture(raw)
         self._update_raw_count()
+
+    def _feed_marina_picture(self, raw: bytes) -> None:
+        """Marina: put the IMG packet in *raw* (if it is one) into its picture."""
+        picture = self._marina_pictures.add_frame(raw)
+        if picture is None:
+            return
+        self._ssdv_packets += 1
+        if picture.has_header:
+            qimg = QImage.fromData(picture.file_bytes())
+            if not qimg.isNull():
+                self._on_ssdv_image(qimg)
+        self._status_label.setText(MarinaPictureAssembler.status_text(picture))
 
     def _feed_standard_ssdv(self, raw: bytes, norad: int) -> None:
         """Feed the ordinary SSDV packet in *raw* (if any) to the standard decoder."""
@@ -2006,6 +2027,12 @@ class SstvTab(QWidget):
                     _("{n} frames, but none contains an SSDV packet ").format(n=len(frames))
                 )
             return
+        if self._mode_combo.currentText() == _MODE_SSDV:
+            self._marina_pictures.reset()
+            for frame in frames:
+                self._feed_marina_picture(frame)
+            if self._marina_pictures.pictures:
+                return
         gr_mode = self._mode_combo.currentText() == _MODE_GR_SSDV
         decoder = self._ensure_gr_decoder() if gr_mode else self._ensure_ssdv_decoder()
         finder = find_dslwp_packet if gr_mode else find_ssdv_packet
@@ -2041,6 +2068,7 @@ class SstvTab(QWidget):
         if self._gr_ssdv_decoder is not None:
             self._gr_ssdv_decoder.reset()
         self._geoscan_pictures.reset()
+        self._marina_pictures.reset()
         self._active_group.clear()
         self._ssdv_frames = 0
         self._ssdv_packets = 0

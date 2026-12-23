@@ -208,6 +208,7 @@ def test_satellite_combo_lists_the_satellites_of_each_mode(
             (7, "LAPAN"),
             (1, "OTHER"),
             (68796, "ARICA-2"),
+            (69920, "Marina"),
         ],
     )
     conn.executemany(
@@ -228,7 +229,7 @@ def test_satellite_combo_lists_the_satellites_of_each_mode(
 
     assert listed() == {25544}
     t._mode_combo.setCurrentText("SSDV (AX.25)")
-    assert listed() == {7, 68796}  # ARICA-2 is always offered here
+    assert listed() == {7, 68796, 69920}  # ARICA-2 and Marina are always offered here
     t._mode_combo.setCurrentText("SSDV (CCSDS BPSK 9k6)")
     assert listed() == {61781}
     t._mode_combo.setCurrentText("SSDV (2FSK 800/200bps)")
@@ -1823,3 +1824,26 @@ def test_arica2_thumbnail_has_a_one_line_caption_and_a_tooltip(tab: SstvTab) -> 
     item = tab._history_list.item(tab._history_list.count() - 1)
     assert item.text() == "ARICA-2 #7"  # a second line would not fit and would elide this one
     assert item.toolTip() == "ARICA-2 image #7"
+
+
+def test_marina_img_packets_build_a_picture_in_ax25_mode(tab: SstvTab) -> None:
+    import base64
+
+    from PySide6.QtCore import QBuffer, QByteArray, QIODevice
+    from PySide6.QtGui import QColor, QImage
+
+    image = QImage(32, 24, QImage.Format.Format_RGB32)
+    image.fill(QColor(10, 120, 200))
+    raw = QByteArray()
+    buffer = QBuffer(raw)
+    buffer.open(QIODevice.OpenModeFlag.WriteOnly)
+    assert image.save(buffer, "JPEG")
+    data = bytes(raw.data())
+    chunks = [data[i : i + 128] for i in range(0, len(data), 128)]
+    tab._mode_combo.setCurrentText("SSDV (AX.25)")
+    for number, chunk in enumerate(chunks, 1):
+        info = f"IMG,130103,23385,{number},{len(chunks)},".encode() + base64.b64encode(chunk)
+        tab._on_ax25_frame(AX25_HEADER + info)
+    assert tab._ssdv_packets == len(chunks)
+    assert tab._ssdv_pending is not None
+    assert (tab._ssdv_pending.width(), tab._ssdv_pending.height()) == (32, 24)

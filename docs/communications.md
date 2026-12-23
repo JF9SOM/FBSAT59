@@ -1357,6 +1357,23 @@ CC1125 フレーミング＝同期語 `0x930B51DE`・PN9・CC11xx CRC16、1 フ�
 - アプリに入れなかった理由: 合成しても画像本体の先頭（k=11–21）が揃わず、揃ったとしても全面黒の 1 枚だけが根拠の
   「ヘッダーは固定」という仮定になる。次に別の画像（黒以外）を受信できた時に、同じ仮定で再度試す価値がある。
 
+#### SSDV (AX.25) モードの Marina（NORAD 69920）対応（2026-12-23 実装）
+
+**Marina（OM9MAR、Spacemanic）の画像は SSDV ではない**。AX.25 の UI フレームの情報欄が CSV テキストで、
+`IMG,<日時>,<uid>,<パケット番号(1始まり)>,<総数>,<base64 の断片>` の形（衛星側チームの公開ツール
+`sm-ham-image-reconstruct`（gitlab.com/spacemanic-public/satellites/marina）の README が仕様）。同じ uid・同じ総数のパケットが 1 枚
+で、断片は既定 128 バイト（base64 172 文字、最後のパケットだけ短い）。JPEG（`FF D8 FF`）と PNG に対応する。
+
+- 実装: `src/comms/sstv/marina_image.py`（`MarinaPictureAssembler`）。**生のフレームから `IMG,` を正規表現で探す**ので、どの
+  TNC/復調経路（Direwolf・コヒーレント MSK）から来たフレームでも使える。欠けたパケットは 0 で埋め、1 番のパケットが揃えば
+  `QImage.fromData` で途中経過も表示（Geoscan-5 と同じ流儀）。
+- SSDV タブの「SSDV (AX.25)」モードの衛星コンボに Marina（69920）を常時表示（SatNOGS の Marina の SSDV 送信機は inactive のため）。
+  ライブ受信・高速デコード（9600 baud のコヒーレント MSK）・HEX 貼り付けのどれも `_on_ax25_frame` / `_on_hex_pasted` 経由で処理する。
+  98293 は同じ衛星の非表示の重複なので対象にしない。
+- 使い方: 衛星に Marina、Baud を 9600 にする（Marina の 9600 baud の送信機を選べば自動で合う）。
+- **未確認**: 実際の Marina の画像受信はまだない（SatNOGS では SSDV 送信機が inactive）。形式は公式ツールの README だけが根拠。
+  テスト: `tests/test_marina_image.py`、`tests/test_sstv_tab.py` 末尾。
+
 #### SSDV (2FSK 800bps) モード — HADES-SA（2026-10-12 実装）
 
 **きっかけ**: 2026-10-12 12:54 JST の HADES-SA（NORAD 68446、436.875 MHz）の IQ 録音で、TCA 付近に SSDV らしき波形が
