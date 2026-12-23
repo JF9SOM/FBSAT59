@@ -1370,7 +1370,8 @@ CC1125 フレーミング＝同期語 `0x930B51DE`・PN9・CC11xx CRC16、1 フ�
 - SSDV タブの「SSDV (AX.25)」モードの衛星コンボに Marina（69920）を常時表示（SatNOGS の Marina の SSDV 送信機は inactive のため）。
   ライブ受信・高速デコード（9600 baud のコヒーレント MSK）・HEX 貼り付けのどれも `_on_ax25_frame` / `_on_hex_pasted` 経由で処理する。
   98293 は同じ衛星の非表示の重複なので対象にしない。
-- 使い方: 衛星に Marina、Baud を 9600 にする（Marina の 9600 baud の送信機を選べば自動で合う）。
+- Baud: 「SSDV (AX.25)」モードで Marina を選ぶと **Baud を 9600 に自動設定**する（モード切替・衛星選択・送信機選択のたび。
+  Marina の SSDV 送信機は baud を名乗らず 1200 になってしまうため。Baud は APRS タブと共有の設定）。
 - **未確認**: 実際の Marina の画像受信はまだない（SatNOGS では SSDV 送信機が inactive）。形式は公式ツールの README だけが根拠。
   テスト: `tests/test_marina_image.py`、`tests/test_sstv_tab.py` 末尾。
 

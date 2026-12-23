@@ -845,6 +845,7 @@ class SstvTab(QWidget):
             if idx >= 0 and idx != self._baud_combo.currentIndex():
                 self._baud_combo.setCurrentIndex(idx)
         self._update_arica2_panel()
+        self._apply_marina_baud()  # its SSDV transmitter names no baud (1200 would be wrong)
         # a different transponder can mean a different AX.25 baud rate
         self._apply_ssdv_baud()
 
@@ -998,6 +999,17 @@ class SstvTab(QWidget):
                 self._stop_gr_ssdv_reception()
                 self._start_gr_ssdv()
         self._update_arica2_panel()
+        self._apply_marina_baud()
+
+    def _apply_marina_baud(self) -> None:
+        """Marina is 9600 baud: pick it in SSDV (AX.25) mode whenever Marina is the satellite."""
+        if self._mode_combo.currentText() != _MODE_SSDV:
+            return
+        if self._sat_combo.currentData() != _MARINA_NORAD:
+            return
+        idx = self._baud_combo.findData("9600")
+        if idx >= 0 and idx != self._baud_combo.currentIndex():
+            self._baud_combo.setCurrentIndex(idx)  # persists and restarts a running session
 
     # ------------------------------------------------------------------ #
     # ARICA-2 camera pictures
@@ -2184,6 +2196,7 @@ class SstvTab(QWidget):
         if now is not None and now != previous and now != self._norad:
             self._announce_restored_satellite()
         self._update_arica2_panel()
+        self._apply_marina_baud()
         if mode_text == _MODE_SSTV:
             self._view_tabs.setCurrentWidget(self._image_page)
             self._start_decoder()

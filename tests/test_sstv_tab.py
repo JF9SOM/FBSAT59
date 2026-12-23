@@ -1847,3 +1847,25 @@ def test_marina_img_packets_build_a_picture_in_ax25_mode(tab: SstvTab) -> None:
     assert tab._ssdv_packets == len(chunks)
     assert tab._ssdv_pending is not None
     assert (tab._ssdv_pending.width(), tab._ssdv_pending.height()) == (32, 24)
+
+
+def test_marina_selects_9600_baud_by_default(
+    qtbot: QtBot, conn: sqlite3.Connection, rc: _FakeRadioControl, engine: _FakeEngine
+) -> None:
+    conn.execute("CREATE TABLE satellites (norad_cat_id INTEGER, name TEXT, is_hidden INTEGER)")
+    conn.execute(
+        "CREATE TABLE transmitters (norad_cat_id INTEGER, description TEXT, mode TEXT, "
+        "baud INTEGER, alive INTEGER)"
+    )
+    conn.execute("INSERT INTO satellites VALUES (69920, 'Marina', 0)")
+    t = SstvTab(conn, rc, aprs_engine=engine)
+    qtbot.addWidget(t)
+    t._mode_combo.setCurrentText("SSDV (AX.25)")  # Marina is the only satellite listed
+    assert t._sat_combo.currentData() == 69920
+    assert t._baud_combo.currentData() == "9600"
+    t._baud_combo.setCurrentIndex(t._baud_combo.findData("1200"))
+    t._on_sat_changed(0)  # picking Marina again
+    assert t._baud_combo.currentData() == "9600"
+    # a transmitter that names no baud must not drag it back to 1200
+    t._on_transmitter_changed({"norad_cat_id": 69920, "description": "Mode U - SSDV"})
+    assert t._baud_combo.currentData() == "9600"
