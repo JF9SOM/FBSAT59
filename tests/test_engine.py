@@ -592,3 +592,54 @@ class TestTleChangeIsPickedUp:
         after = eng.observe(_ISS_NORAD, at=self._AT)
         assert after is not None
         assert after.range_km != pytest.approx(before.range_km, abs=1.0)
+
+
+# ---------------------------------------------------------------------------
+# PassPredictor.get_current_pass (time-based, not elevation-gated)
+# ---------------------------------------------------------------------------
+
+
+class TestGetCurrentPass:
+    _START = datetime(2024, 1, 2, 0, 0, 0, tzinfo=UTC)
+    _END = datetime(2024, 1, 3, 0, 0, 0, tzinfo=UTC)
+
+    def _a_pass(self, predictor: PassPredictor) -> PassInfo:
+        passes = predictor.get_passes(_ISS_NORAD, self._START, self._END, min_elevation_deg=0.0)
+        assert passes
+        return passes[0]
+
+    def test_pass_in_progress_is_found(self, predictor: PassPredictor) -> None:
+        p = self._a_pass(predictor)
+        mid = p.aos + (p.los - p.aos) / 2
+        found = predictor.get_current_pass(_ISS_NORAD, mid, min_elevation_deg=0.0)
+        assert found is not None
+        assert abs((found.aos - p.aos).total_seconds()) < 1.0
+
+    def test_found_just_after_aos_when_elevation_is_about_zero(
+        self, predictor: PassPredictor
+    ) -> None:
+        # Regression: at AOS the elevation rounds to 0.0 (or is slightly
+        # negative); the pass must still be returned (time-based decision).
+        p = self._a_pass(predictor)
+        for offset_s in (0.0, 0.5, 2.0):
+            at = p.aos + timedelta(seconds=offset_s)
+            found = predictor.get_current_pass(_ISS_NORAD, at, min_elevation_deg=0.0)
+            assert found is not None, offset_s
+            assert abs((found.aos - p.aos).total_seconds()) < 1.0
+
+    def test_none_between_passes(self, predictor: PassPredictor) -> None:
+        passes = predictor.get_passes(_ISS_NORAD, self._START, self._END, min_elevation_deg=0.0)
+        assert len(passes) >= 2
+        gap = passes[0].los + (passes[1].aos - passes[0].los) / 2
+        assert predictor.get_current_pass(_ISS_NORAD, gap, min_elevation_deg=0.0) is None
+
+    def test_min_elevation_filter_still_applies(self, predictor: PassPredictor) -> None:
+        low = [
+            p
+            for p in predictor.get_passes(_ISS_NORAD, self._START, self._END, min_elevation_deg=0.0)
+            if p.max_elevation_deg < 60.0
+        ]
+        assert low
+        p = low[0]
+        mid = p.aos + (p.los - p.aos) / 2
+        assert predictor.get_current_pass(_ISS_NORAD, mid, min_elevation_deg=60.0) is None

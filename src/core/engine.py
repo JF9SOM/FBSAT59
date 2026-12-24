@@ -23,6 +23,10 @@ if TYPE_CHECKING:
     from data.tle_manager import TLEManager
 
 # How often a cached EarthSatellite is compared with the TLE in the DB (see _get_satellite()).
+# get_current_pass(): below this elevation (deg) at "now" a satellite is not mid-pass.
+_CURRENT_PASS_HORIZON_MARGIN_DEG: float = 3.0
+# get_current_pass(): a pass whose AOS is at most this far ahead counts as current.
+_CURRENT_PASS_AOS_TOLERANCE: timedelta = timedelta(seconds=2)
 _TLE_RECHECK_INTERVAL_S: float = 30.0
 
 # Speed of light in km/s
@@ -599,6 +603,9 @@ class PassPredictor:
             norad_cat_id: NORAD satellite number
             now: Reference time (UTC); defaults to datetime.now(UTC)
 
+        The decision is time-based (aos <= now <= los); the satellite's
+        elevation is not required to be above 0 at ``now``.
+
         Returns:
             PassInfo whose aos <= now <= los, or None if not currently in a pass.
         """
@@ -607,8 +614,12 @@ class PassPredictor:
         if now.tzinfo is None:
             now = now.replace(tzinfo=UTC)
 
-        obs = self._engine.observe(norad_cat_id)
-        if obs is None or not obs.is_above_horizon:
+        # Cheap shortcut only: a satellite well below the horizon at ``now``
+        # cannot be mid-pass. The margin keeps a pass that is just starting
+        # (the horizon crossing a moment away, the elevation rounding to 0.0 or
+        # slightly negative) inside the time-based search below.
+        obs = self._engine.observe(norad_cat_id, at=now)
+        if obs is None or obs.elevation_deg < -_CURRENT_PASS_HORIZON_MARGIN_DEG:
             return None
 
         # 3-hour back-search is far more than any LEO pass duration
@@ -621,7 +632,10 @@ class PassPredictor:
             min_elevation_deg=min_elevation_deg,
         )
         for p in passes:
-            if p.aos <= now <= p.los:
+            # The AOS found by a search can differ by a fraction of a second
+            # between search windows, so a tick landing right at AOS is
+            # still accepted (tolerance below).
+            if p.aos - _CURRENT_PASS_AOS_TOLERANCE <= now <= p.los:
                 return p
         return None
 
