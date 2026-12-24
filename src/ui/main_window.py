@@ -928,6 +928,8 @@ class MainWindow(QMainWindow):
         self._visible_norads: list[int] = []  # norads currently shown in the list widget
         self._all_sat_data: list[_SatData] = []
         self._current_passes: list[Any] = []
+        # (norad, PassInfo) of the in-progress pass drawn on the radar regardless of Min El
+        self._radar_ongoing_cache: tuple[int, Any] | None = None
         # Satellite name cache — rebuilt in _load_satellites, used every tick
         self._sat_name_cache: dict[int, str] = {}
         # World-map update throttle: only redraw every N ticks (default 5 s at 1 Hz).
@@ -4410,6 +4412,25 @@ class MainWindow(QMainWindow):
         # Rotator tracking now runs on its own configurable-interval timer —
         # see _rotator_tick().
 
+    def _ongoing_pass_for_radar(self, norad: int, now: datetime) -> Any | None:
+        """In-progress pass of *norad* ignoring Min El, cached until its LOS.
+
+        The radar track must not disappear while a pass is being tracked or
+        recorded just because the pass peaks below the shared Min El.
+        """
+        cached = self._radar_ongoing_cache
+        if cached is not None and cached[0] == norad and cached[1].aos <= now <= cached[1].los:
+            return cached[1]
+        if self._pass_predictor is None:
+            return None
+        try:
+            p = self._pass_predictor.get_current_pass(norad, now, min_elevation_deg=0.0)
+        except Exception as exc:
+            logger.warning("Radar: ongoing pass search failed (norad=%s): %s", norad, exc)
+            return None
+        self._radar_ongoing_cache = (norad, p) if p is not None else None
+        return p
+
     def _update_selected_satellite(self) -> None:
         """Update the observation values and radar view for the currently selected satellite.
 
@@ -4448,6 +4469,13 @@ class MainWindow(QMainWindow):
                 (p for p in self._current_passes if p.los + standby > now),
                 None,
             )
+            # A pass in progress is drawn whatever Min El hides from the lists.
+            if obs.is_above_horizon and not (
+                next_pass is not None and next_pass.aos <= now <= next_pass.los
+            ):
+                ongoing = self._ongoing_pass_for_radar(self._selected_norad, now)
+                if ongoing is not None:
+                    next_pass = ongoing
             aos_t = next_pass.aos if next_pass is not None else None
             los_t = next_pass.los if next_pass is not None else None
             next_max_el = next_pass.max_elevation_deg if next_pass is not None else None
