@@ -902,7 +902,7 @@ NTPサーバーに一切到達できなかった場合（オフセット自体�
 | 衛星 | Rx (DL) | Tx (UL) | Mode（DB `mode`列） | invert | 出典 |
 |------|---------|---------|------|------|------|
 | RS-44 (NORAD 44909) | 435.612 MHz | 145.993 MHz（09-30に145.9906へ変更→10-01に145.993へ戻し、代わりにUL Offset −2400Hzで運用） | USB-D（invert=true→UL側はLSB-D） | true | JH1NHK→Rymansat Satellite Tracker |
-| JO-97 (NORAD 43803) | 145.857 MHz | 435.118 MHz | USB-D（invert=true→UL側はLSB-D） | **true**（2026-08-02修正） | JH1NHK |
+| JO-97 (NORAD 43803) | 145.857 MHz | 435.118 MHz（2026-12-29にUL Offset −1900Hzを既定追加→実効435.1161。Rymansat値に合わせた。実QSOでは未確認） | USB-D（invert=true→UL側はLSB-D） | **true**（2026-08-02修正） | JH1NHK |
 | MO-122 (NORAD 60209) | 435.812 MHz | 145.938 MHz | USB-D | false | JH1NHK |
 | REPLICATOR-2 (NORAD 69927) `community-replicator2-ax25-tlm` | 400.500 MHz | — | GMSK（baud 9600） | false | SV2HWM（GetKISS の AX.25 UI フレーム） |
 | REPLICATOR-2 (NORAD 69927) `community-replicator2-fm-music` | 400.500 MHz | — | FM | false | 2026-10-16 録音の解析・SV2HWM |

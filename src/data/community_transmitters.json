@@ -28,6 +28,7 @@
     "description": "FT4 Calling — community standard (U/V inverting transponder)",
     "type": "Transponder",
     "uplink_low":   435118000,
+    "ul_offset_hz": -1900,
     "uplink_high":  null,
     "downlink_low": 145857000,
     "downlink_high": null,
@@ -35,7 +36,7 @@
     "invert": true,
     "baud": null,
     "ctcss_tone": null,
-    "notes": "Community FT4 calling frequency within the U/V inverting transponder passband. Rx 145.857 / Tx 435.118. Not in SATNOGS. Ref: JH1NHK https://x.com/JH1NHK/status/1882598594924212321. invert=true confirmed 2026-08-02 against SATNOGS' own 'U/V SSB Transponder' entry for this satellite (downlink mode=USB, uplink_mode=LSB) after a user report that FT4 mode selection set Sub (UL) to USB-D instead of LSB-D."
+    "notes": "Community FT4 calling frequency within the U/V inverting transponder passband. Rx 145.857 / Tx 435.118. Catalog uplink is 435.118; Rymansat Satellite Tracker (github.com/RymansatSatelliteTracker/RST, satellite_data/frequency.json uplink3) uses 435.1161, reached via the default per-transponder UL Offset (ul_offset_hz = -1900, seeded once per install; user changes are kept) rather than by editing this value (same approach as RS-44; 2026-12-29, not yet confirmed by a real QSO). Not in SATNOGS. Ref: JH1NHK https://x.com/JH1NHK/status/1882598594924212321. invert=true confirmed 2026-08-02 against SATNOGS' own 'U/V SSB Transponder' entry for this satellite (downlink mode=USB, uplink_mode=LSB) after a user report that FT4 mode selection set Sub (UL) to USB-D instead of LSB-D."
   },
   {
     "uuid": "community-mo122-ft4",
