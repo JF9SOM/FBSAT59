@@ -145,6 +145,14 @@ class TestSatDetailPanel:
         assert "412.5" in w._range_label.text()
         assert "-2.134" in w._rate_label.text()
 
+    def test_update_altitude(self, qtbot) -> None:
+        w = SatDetailPanel()
+        qtbot.addWidget(w)
+        w.update_altitude(412.46)
+        assert w._alt_label.text() == "412.5 km"
+        w.update_altitude(None)
+        assert w._alt_label.text() == "—"
+
     def test_update_observation_below_horizon(self, qtbot) -> None:
         w = SatDetailPanel()
         qtbot.addWidget(w)

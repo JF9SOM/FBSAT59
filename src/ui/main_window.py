@@ -371,6 +371,7 @@ class SatDetailPanel(QWidget):
         self._norad_label = QLabel("—")
         self._el_label = QLabel("—")
         self._az_label = QLabel("—")
+        self._alt_label = QLabel("—")
         self._range_label = QLabel("—")
         self._rate_label = QLabel("—")
         self._vis_label = QLabel("—")
@@ -379,6 +380,7 @@ class SatDetailPanel(QWidget):
         form.addRow(_("NORAD:"), self._norad_label)
         form.addRow(_("Elevation:"), self._el_label)
         form.addRow(_("Azimuth:"), self._az_label)
+        form.addRow(_("Altitude:"), self._alt_label)
         form.addRow(_("Range:"), self._range_label)
         form.addRow(_("Range rate:"), self._rate_label)
         form.addRow(_("Visible:"), self._vis_label)
@@ -455,6 +457,9 @@ class SatDetailPanel(QWidget):
         """Set basic info for the selected satellite."""
         self._name_label.setText(name)
         self._norad_label.setText("—" if norad == MOON_ID else str(norad))
+        if norad != self._current_norad:
+            # Stale altitude of the previous satellite until the next map refresh.
+            self._alt_label.setText("—")
         self._current_norad = norad
         # Follow the selection (e.g. a transponder picked in Radio Control)
         # in the Input combo without re-emitting comms_satellite_requested.
@@ -524,10 +529,15 @@ class SatDetailPanel(QWidget):
         self._rate_label.setText(f"{obs.range_rate_km_s:.3f} km/s")
         self._vis_label.setText(_("Visible") if obs.is_above_horizon else _("Below horizon"))
 
+    def update_altitude(self, alt_km: float | None) -> None:
+        """Show the sub-satellite point altitude (km); '—' when unavailable."""
+        self._alt_label.setText("—" if alt_km is None else f"{alt_km:.1f} km")
+
     def clear(self) -> None:
         """Reset all fields."""
         self._name_label.setText("—")
         self._norad_label.setText("—")
+        self._alt_label.setText("—")
         self._clear_obs_fields()
 
     def _clear_obs_fields(self) -> None:
@@ -4200,10 +4210,13 @@ class MainWindow(QMainWindow):
             if swa is not None:
                 fp_lat, fp_lon, alt_km = swa
                 self._world_map.draw_footprint(self._selected_norad, fp_lat, fp_lon, alt_km)
+                self._detail_panel.update_altitude(alt_km)
             else:
                 self._world_map.clear_footprint()
+                self._detail_panel.update_altitude(None)
         else:
             self._world_map.clear_footprint()
+            self._detail_panel.update_altitude(None)
 
         self._refresh_ground_track()
         return True
@@ -4269,6 +4282,7 @@ class MainWindow(QMainWindow):
             loc.latitude_deg, loc.longitude_deg, loc.elevation_m
         )
         self._detail_panel.update_observation(obs)
+        self._detail_panel.update_altitude(None)
 
         if obs is None:
             return

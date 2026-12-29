@@ -748,6 +748,10 @@ msgid "Azimuth:"
 msgstr "方位角:"
 
 #: src/ui/main_window.py:378
+msgid "Altitude:"
+msgstr "高度:"
+
+#: src/ui/main_window.py:378
 msgid "Range:"
 msgstr "レンジ:"
 
