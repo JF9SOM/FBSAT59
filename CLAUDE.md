@@ -1062,4 +1062,5 @@ sudo usermod -aG dialout $USER
 | [docs/ci-cd.md](docs/ci-cd.md) | CI/CD トラブルシューティング履歴（Hamlib / macOS / Windows / ft4wsjt ビルド固有） |
 | [docs/dev-environment-migration.md](docs/dev-environment-migration.md) | 開発環境移行 Ubuntu → macOS（2026-08-15）の記録 |
 | [docs/windows-dev-ssh.md](docs/windows-dev-ssh.md) | Windows 実機への SSH アクセス（`ssh windev`）、ワンクリック起動ランチャー、ネイティブ依存の自動取得、ソース実行時の SDR 対応、再構築手順 |
+| [docs/iridium-acars.md](docs/iridium-acars.md) | Iridium ACARS 受信（gr-iridium 連携・10 Msps 生 I/Q 録音・開発状況） |
 | [docs/roadmap.md](docs/roadmap.md) | 次回の作業候補 |
