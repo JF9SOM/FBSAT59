@@ -130,6 +130,7 @@ class IridiumAcarsPipeline:
         self._stopping = threading.Event()
         self._write_lock = threading.Lock()
         self.return_codes: list[int] = []  # filled by stop()
+        self.ida_frames = 0  # data frames the parser passed on to the reassembler
         self._reads_file = Path(self._stages[0][-1]).suffix == ".ci8"
 
     @property
@@ -142,6 +143,7 @@ class IridiumAcarsPipeline:
         if self._procs:
             raise RuntimeError("pipeline already started")
         self._stopping.clear()
+        self.ida_frames = 0
         env = dict(os.environ)
         env["PYTHONUNBUFFERED"] = "1"  # the toolkit scripts must not hold output back
         # The stages run in the decoder's own environment, not the application's.
@@ -177,7 +179,7 @@ class IridiumAcarsPipeline:
             extractor.stdout.close()  # the parser owns the read end now
             reassembler = subprocess.Popen(
                 self._stages[2],
-                stdin=parser.stdout,
+                stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 cwd=self._cwd,
@@ -185,11 +187,10 @@ class IridiumAcarsPipeline:
                 creationflags=flags,
             )
             self._procs.append(reassembler)
-            assert parser.stdout is not None
-            parser.stdout.close()
         except OSError:
             self._kill_all()
             raise
+        self._spawn(self._forward_frames, parser, "iridium-frames")
         self._spawn(self._read_messages, reassembler, "iridium-acars")
         self._spawn(self._read_status, extractor, "iridium-status")
         self._spawn(self._drain_stderr, reassembler, "iridium-reasm-err")
@@ -259,6 +260,23 @@ class IridiumAcarsPipeline:
             with contextlib.suppress(OSError):
                 proc.kill()
         self._procs = []
+
+    def _forward_frames(self, parser: subprocess.Popen[bytes]) -> None:
+        """Pass the parser's frames to the reassembler, counting them."""
+        reassembler = self._procs[2]
+        assert parser.stdout is not None and reassembler.stdin is not None
+        out = reassembler.stdin
+        try:
+            for line in parser.stdout:
+                if line.startswith(b"IDA"):
+                    self.ida_frames += 1
+                out.write(line)
+                out.flush()
+        except (BrokenPipeError, ValueError, OSError):
+            pass
+        finally:
+            with contextlib.suppress(OSError, ValueError):
+                out.close()
 
     def _read_messages(self, reassembler: subprocess.Popen[bytes]) -> None:
         assert reassembler.stdout is not None

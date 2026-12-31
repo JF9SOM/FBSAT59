@@ -450,11 +450,12 @@ class IridiumTab(QWidget):
 
     def _live_summary(self, live: LiveReceiver) -> str:
         return _(
-            "{sec:.0f} s   bursts decoded: {bursts}   ACARS: {acars}   "
-            "received: {pct:.0f}%   overflows: {ov}   dropped: {drop}"
+            "{sec:.0f} s   bursts decoded: {bursts}   data frames (IDA): {ida}   "
+            "ACARS: {acars}   received: {pct:.0f}%   overflows: {ov}   dropped: {drop}"
         ).format(
             sec=live.elapsed_s,
             bursts=self._decoded_total,
+            ida=self._pipeline.ida_frames if self._pipeline is not None else 0,
             acars=self._table.rowCount(),
             pct=100 * live.received_fraction,
             ov=live.overflows,
@@ -581,7 +582,9 @@ class IridiumTab(QWidget):
             )
         else:
             self._lbl_decode.setText(
-                _("Decoding finished: {n} ACARS messages.").format(n=self._table.rowCount())
+                _("Decoding finished: {n} ACARS messages ({ida} IDA data frames).").format(
+                    n=self._table.rowCount(), ida=pipeline.ida_frames
+                )
             )
 
     def _on_decode_stop(self) -> None:
