@@ -3975,6 +3975,7 @@ class MainWindow(QMainWindow):
 
     def _on_open_iridium(self) -> None:
         """Open the Iridium tab (Communications > Iridium): wideband I/Q recording."""
+        from ui.iridium_overlay import IridiumRadarOverlay
         from ui.iridium_tab import IridiumTab
 
         tab_label = _("Iridium ACARS")
@@ -3987,6 +3988,16 @@ class MainWindow(QMainWindow):
             sdr_control_tab=sdr_control_tab,
             sdr_widget=self._sdr_control,
             parent=self,
+        )
+
+        def station() -> tuple[float, float, float] | None:
+            loc = self._location_manager.current if self._location_manager else None
+            if loc is None:
+                return None
+            return loc.latitude_deg, loc.longitude_deg, loc.elevation_m
+
+        tab.attach_overlay(
+            IridiumRadarOverlay([self._radar_view, self._detail_panel._mini_radar], station)
         )
         self._comms_tab_keys[tab] = "iridium"
         idx = self._tab_widget.addTab(tab, tab_label)

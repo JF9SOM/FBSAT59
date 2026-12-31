@@ -48,6 +48,7 @@ from comms.iridium.tools import find_tools
 from i18n import _
 from sdr.device import SdrDeviceInfo
 from sdr.raw_recorder import RawIqRecorder, estimate_bytes
+from ui.iridium_overlay import IridiumRadarOverlay
 
 IRIDIUM_CENTER_HZ = 1_622_000_000
 # (label, sample rate in Hz).  10 Msps covers the whole downlink band.
@@ -153,6 +154,7 @@ class IridiumTab(QWidget):
         self._pipeline: IridiumAcarsPipeline | None = None
         self._last_decoder_lines: list[str] = []
         self._live: LiveReceiver | None = None
+        self._overlay: IridiumRadarOverlay | None = None
         self._decoded_total = 0
         self._build_ui()
         self._apply_mode()
@@ -169,6 +171,12 @@ class IridiumTab(QWidget):
         self._update_device_label()
 
     # -- UI ---------------------------------------------------------------
+
+    def attach_overlay(self, overlay: IridiumRadarOverlay) -> None:
+        """Show the satellites overhead on the radars until this tab closes."""
+        self._overlay = overlay
+        overlay.setParent(self)
+        overlay.start()
 
     def _build_ui(self) -> None:
         root = QVBoxLayout(self)
@@ -675,6 +683,8 @@ class IridiumTab(QWidget):
 
     def closeEvent(self, event: QCloseEvent) -> None:
         """Stop a running recording or decoding and give the SDR back."""
+        if self._overlay is not None:
+            self._overlay.stop()
         self._on_live_stop()
         self._on_decode_stop()
         self._timer.stop()

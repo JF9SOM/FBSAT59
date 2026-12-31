@@ -152,7 +152,9 @@ class RadarView(QWidget):
             self.setMinimumSize(120, 120)
         else:
             self.setMinimumSize(200, 200)
-        self._tracks: list[SatTrackData] = []
+        self._normal_tracks: list[SatTrackData] = []
+        self._override_tracks: list[SatTrackData] | None = None
+        self._override_status = ""
         self._dot_hit_radius: float = 10.0
         self._rot_az: float | None = None
         self._rot_el: float | None = None
@@ -169,13 +171,30 @@ class RadarView(QWidget):
         Args:
             tracks: List of SatTrackData (empty list clears the radar)
         """
-        self._tracks = tracks
+        self._normal_tracks = tracks
         self.update()
 
     def clear(self) -> None:
         """Clear all satellites from the radar."""
-        self._tracks = []
+        self._normal_tracks = []
         self.update()
+
+    def set_override(self, tracks: list[SatTrackData] | None, status: str = "") -> None:
+        """Show *tracks* instead of those given to set_tracks(); None ends this.
+
+        set_tracks() keeps being remembered meanwhile, and *status* replaces the
+        per-satellite pass lines under the circle.
+        """
+        self._override_tracks = tracks
+        self._override_status = status
+        self.update()
+
+    @property
+    def _tracks(self) -> list[SatTrackData]:
+        """The satellites currently drawn."""
+        if self._override_tracks is not None:
+            return self._override_tracks
+        return self._normal_tracks
 
     def set_use_utc(self, use_utc: bool) -> None:
         """Switch time display between UTC and local time."""
@@ -511,6 +530,18 @@ class RadarView(QWidget):
 
         y_base = int(cy + r + 16)
         line_h = 22
+
+        if self._override_tracks is not None:
+            p.setPen(QColor("#ffffff"))
+            p.drawText(
+                0,
+                y_base,
+                self.width(),
+                line_h,
+                Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop,
+                self._override_status,
+            )
+            return
 
         for i, track in enumerate(self._tracks):
             if track.is_visible:

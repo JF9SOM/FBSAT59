@@ -33,6 +33,13 @@ float32 だと 1 分 4.8 GB になり Python では処理も追いつかない�
 最上部の「Live Mode / Recording Mode」で切り替える（既定はライブ）。もう一方のモードの部品は隠し、
 動作中は切り替えできない。
 
+## レーダー表示
+
+タブが開いている間、レーダータブとミニレーダーは左の一覧の選択衛星ではなく、仰角0度以上の
+Iridium NEXT 全機と今回のパスを表示する（`ui/iridium_overlay.py`・`core/iridium_sky.py`、2 秒ごと）。
+TLE は CelesTrak `GROUP=iridium-NEXT`（`data/iridium_tle.py`）。衛星 DB には入れず `iridium_next.tle`
+に 24 時間キャッシュ、失敗時の再試行は 2 時間後。無線機・ローテーター・Dashboard は変えない。
+
 ## 録音のデコード（Iridium タブ）
 
 `📂 Decode Recording…` が `.ci8` を3段のパイプラインに通し、ACARS だけを表に出す（保存しない）。

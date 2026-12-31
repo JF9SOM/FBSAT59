@@ -9802,3 +9802,8 @@ msgstr "録音モード"
 #: src/ui/iridium_tab.py
 msgid " minutes"
 msgstr " 分"
+
+#: src/ui/iridium_overlay.py
+#, python-brace-format
+msgid "Iridium satellites above the horizon: {n}"
+msgstr "上空のイリジウム衛星: {n}機"
