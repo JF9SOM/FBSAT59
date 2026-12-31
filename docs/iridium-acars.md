@@ -12,7 +12,7 @@ Iridium の公開 ACARS だけを受信・表示する。秘密通信は対象�
   （`-m libacars -a json`）の3段パイプライン。ACARS を含まない行は `parse_acars_json_line()` で捨てる
   （プライバシーの唯一の関門）。スタブプロセスでのテストのみ。**実物の gr-iridium は未実行**。
 - `src/sdr/raw_recorder.py` + `src/ui/iridium_tab.py`（Communications > Iridium）— HackRF の生 int8 I/Q
-  （ci8）を 10 Msps で直接ファイルへ書く。1 分約 1.2 GB。**HackRF 実機では未検証**。
+  （ci8）を 10 Msps で直接ファイルへ書く。1 分約 1.2 GB。SoapyRemote 経由の HackRF（`remote:driver=hackrf`）でも録音でき、ネットワーク上も CS8 で送る。\n  Windows・USB 直結の HackRF では未検証。
 
 ## なぜ専用の録音経路か
 

@@ -130,6 +130,21 @@ def test_device_info_requires_enabled_sdr() -> None:
     assert info is not None and info.driver == "hackrf"
 
 
+def test_remote_hackrf_is_recognised_as_hackrf() -> None:
+    info = iridium_tab.device_info_from_settings(
+        {
+            "enabled": True,
+            "device_args": {
+                "driver": "remote",
+                "remote": "192.0.2.1:55132",
+                "remote:driver": "hackrf",
+            },
+        }
+    )
+    assert info is not None and info.hardware_driver == "hackrf"
+    assert SdrDeviceInfo("remote", "x", "", "", {}).hardware_driver == "remote"
+
+
 def test_tab_builds_and_updates_estimate(qtbot: QtBot, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(iridium_tab, "load_sdr_settings", lambda: {})
     tab = iridium_tab.IridiumTab()

@@ -145,6 +145,20 @@ class SdrDeviceInfo:
             return f"{self.label} #{self.serial}"
         return self.label
 
+    @property
+    def hardware_driver(self) -> str:
+        """Lower-case driver of the actual radio.
+
+        For a SoapyRemote proxy (driver="remote") this is the "remote:driver"
+        hint (e.g. "hackrf"); without that hint it stays "remote".
+        """
+        driver = (self.driver or "").lower()
+        if driver == "remote":
+            hint = str((self.args or {}).get("remote:driver", "")).strip().lower()
+            if hint:
+                return hint
+        return driver
+
 
 # SoapySDR drivers that expose non-hardware devices (audio cards, test sinks).
 # These are excluded from the Rig Settings SDR device list so users only see
@@ -1836,6 +1850,14 @@ class SdrDevice:
                 if isinstance(self._dev, HackRfDirectDevice):
                     self._dev._raw_mode = True
                     self._stream = self._dev.setupStream(SoapySDR.SOAPY_SDR_RX, "CS8")
+                elif (self._info.driver or "").lower() == "remote":
+                    # Keep int8 on the network too (20 MB/s at 10 Msps).
+                    self._stream = self._dev.setupStream(
+                        SoapySDR.SOAPY_SDR_RX,
+                        SoapySDR.SOAPY_SDR_CS8,
+                        [0],
+                        {"remote:format": "CS8"},
+                    )
                 else:
                     self._stream = self._dev.setupStream(
                         SoapySDR.SOAPY_SDR_RX, SoapySDR.SOAPY_SDR_CS8
@@ -2097,12 +2119,7 @@ class SdrDevice:
         the "remote:driver" arg (e.g. "hackrf"); without that hint it stays
         "remote" and the generic best-effort key is used.
         """
-        driver = (self._info.driver or "").lower()
-        if driver == "remote":
-            hint = str((self._info.args or {}).get("remote:driver", "")).strip().lower()
-            if hint:
-                return hint
-        return driver
+        return self._info.hardware_driver
 
     def _bias_tee_setting(self, enabled: bool) -> tuple[str, str]:
         """Return the (key, value) pair that switches Bias-T for this device."""

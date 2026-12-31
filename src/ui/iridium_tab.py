@@ -197,7 +197,7 @@ class IridiumTab(QWidget):
             self._lbl_device.setText(
                 _("⚠  No SDR configured.  Open Radio > Rig Settings > SDR Settings.")
             )
-        elif (info.driver or "").lower() != "hackrf":
+        elif info.hardware_driver != "hackrf":
             self._lbl_device.setText(
                 _("⚠  {label}: wideband recording needs a HackRF.").format(label=info.label)
             )
@@ -241,7 +241,7 @@ class IridiumTab(QWidget):
     def _on_record(self) -> None:
         self._update_device_label()
         info = device_info_from_settings(load_sdr_settings())
-        if info is None or (info.driver or "").lower() != "hackrf":
+        if info is None or info.hardware_driver != "hackrf":
             self._lbl_status.setText(_("Select a HackRF in Radio > Rig Settings > SDR Settings."))
             return
         self._disconnect_sdr()
