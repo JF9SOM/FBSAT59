@@ -205,7 +205,7 @@ class IridiumTab(QWidget):
         self._spin_gain.setValue(DEFAULT_GAIN_DB)
         self._spin_minutes = QSpinBox()
         self._spin_minutes.setRange(1, 60)
-        self._spin_minutes.setSuffix(_(" min"))
+        self._spin_minutes.setSuffix(_(" minutes"))
         self._spin_minutes.setValue(DEFAULT_MINUTES)
         self._chk_bias = QCheckBox(_("Bias-T (powers an external LNA)"))
         # On by default: the usual L-band antennas are active ones.

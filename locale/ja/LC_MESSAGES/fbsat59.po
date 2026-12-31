@@ -9798,3 +9798,7 @@ msgstr "ライブモード"
 #: src/ui/iridium_tab.py
 msgid "Recording Mode"
 msgstr "録音モード"
+
+#: src/ui/iridium_tab.py
+msgid " minutes"
+msgstr " 分"
