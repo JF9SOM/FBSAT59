@@ -9749,14 +9749,6 @@ msgid "Could not start the decoder: {error}"
 msgstr "デコーダーを起動できませんでした: {error}"
 
 #: src/ui/iridium_tab.py
-msgid "Uplink"
-msgstr "アップリンク"
-
-#: src/ui/iridium_tab.py
-msgid "Downlink"
-msgstr "ダウンリンク"
-
-#: src/ui/iridium_tab.py
 #, python-brace-format
 msgid "Decoding failed: {detail}"
 msgstr "デコードに失敗しました: {detail}"
@@ -9769,3 +9761,32 @@ msgstr "デコード完了: ACARSメッセージ {n}件。"
 #: src/ui/iridium_tab.py
 msgid "Decoding stopped."
 msgstr "デコードを中止しました。"
+
+#: src/ui/iridium_tab.py
+msgid "▶ Start Live"
+msgstr "▶ ライブ開始"
+
+#: src/ui/iridium_tab.py
+msgid "■ Stop Live"
+msgstr "■ ライブ停止"
+
+#: src/ui/iridium_tab.py
+msgid "Live: "
+msgstr "受信中: "
+
+#: src/ui/iridium_tab.py
+msgid "Stopped. "
+msgstr "停止しました。 "
+
+#: src/ui/iridium_tab.py
+#, python-brace-format
+msgid "{sec:.0f} s   bursts decoded: {bursts}   ACARS: {acars}   received: {pct:.0f}%   overflows: {ov}   dropped: {drop}"
+msgstr "{sec:.0f} 秒   復調バースト: {bursts}   ACARS: {acars}   受信: {pct:.0f}%   取りこぼし: {ov}   破棄: {drop}"
+
+#: src/ui/iridium_tab.py
+msgid "From aircraft"
+msgstr "機体から"
+
+#: src/ui/iridium_tab.py
+msgid "To aircraft"
+msgstr "機体あて"

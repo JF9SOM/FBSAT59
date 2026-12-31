@@ -11,6 +11,7 @@ from typing import Any
 import pytest
 from pytestqt.qtbot import QtBot
 
+from comms.iridium import live
 from comms.iridium.acars import IridiumAcarsMessage
 from comms.iridium.tools import find_tools
 from sdr import raw_recorder
@@ -207,3 +208,36 @@ def test_find_tools(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         f.touch()
     tools = find_tools(tmp_path)
     assert tools is not None and tools.toolkit_dir == toolkit
+
+
+def test_live_receiver_feeds_the_pipeline(monkeypatch: pytest.MonkeyPatch) -> None:
+    class _Dev(_FakeDevice):
+        def read_raw(self, num_samples: int = 262144) -> bytes | None:
+            time.sleep(0.001)
+            return b"\0" * live.BLOCK_BYTES
+
+    class _Pipe:
+        fed = 0
+
+        def write_iq(self, data: bytes) -> bool:
+            self.fed += len(data)
+            return True
+
+    monkeypatch.setattr(live, "SdrDevice", _Dev)
+    pipe = _Pipe()
+    rx = live.LiveReceiver(_info(), pipe)  # type: ignore[arg-type]
+    assert rx.start(center_hz=1622e6, sample_rate_hz=10e6, gain_db=70, bias_tee=True)
+    deadline = time.monotonic() + 5
+    while pipe.fed == 0 and time.monotonic() < deadline:
+        time.sleep(0.01)
+    rx.stop()
+    assert pipe.fed >= live.BLOCK_BYTES and rx.received_bytes >= pipe.fed
+    assert rx.error == ""
+
+
+def test_parse_decoded_total() -> None:
+    line = (
+        "1 | i_ok:  61% | o:   30/s | ok:  61% | ok:  10/s | ok:        109 | ok_avg:  11/s | d: 0"
+    )
+    assert live.parse_decoded_total(line) == 109
+    assert live.parse_decoded_total("fft_burst_tagger :info:") is None

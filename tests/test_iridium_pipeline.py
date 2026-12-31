@@ -111,3 +111,10 @@ def test_extractor_gets_timestamped_file_id() -> None:
     stages = build_stage_commands(["x"], Path("t"), ["python"], start_time=1700000000.7)
     extractor = stages[0]
     assert extractor[extractor.index("--file-info") + 1] == "i-1700000000-t1"
+
+
+def test_extractor_always_counts_time_from_the_samples() -> None:
+    live = build_stage_commands(["x"], Path("t"), ["python"])[0]
+    assert live[-1] == "--offline"
+    file = build_stage_commands(["x"], Path("t"), ["python"], input_file=Path("a.ci8"))[0]
+    assert file[-2:] == ["--offline", "a.ci8"]

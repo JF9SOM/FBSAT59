@@ -33,7 +33,14 @@ float32 だと 1 分 4.8 GB になり Python では処理も追いつかない�
 `📂 Decode Recording…` が `.ci8` を3段のパイプラインに通し、ACARS だけを表に出す（保存しない）。
 デコーダーの場所は `comms/iridium/tools.py`（`~/<conda>/envs/iridium` と `~/iridium-tools/iridium-toolkit`、
 環境変数 `FBSAT59_IRIDIUM_ENV` / `FBSAT59_IRIDIUM_TOOLKIT` で変更）。周波数・レート・開始時刻は録音の
-`.json`、無ければファイル名から読む。Windows は未確認。リアルタイム受信は画面に未接続。
+`.json`、無ければファイル名から読む。Windows は未確認。
+
+### ライブ受信（`comms/iridium/live.py`）
+
+`▶ Start Live` は HackRF の生 I/Q を1MiB単位のバッファ経由で抽出器の標準入力へ流す（保存しない）。
+2026-12-31 に Zero 3E 経由の 10 Msps・90 秒で受信 100%・取りこぼし 0、ACARS 2 件を実際に受信。
+- 抽出器は**ライブでも `--offline`**。無いとフレーム時刻が約 65 日ずれた（抽出器側の時計基準）。
+- `link_direction` は電波の向き（uplink = 機体→衛星）。表では「機体から/機体あて」と表示する。
 
 ## 受信（デコード）は衛星の TLE を必要としない
 

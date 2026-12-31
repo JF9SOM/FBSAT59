@@ -41,6 +41,7 @@ from PySide6.QtWidgets import (
 )
 
 from comms.iridium.acars import IridiumAcarsMessage
+from comms.iridium.live import LiveReceiver, parse_decoded_total
 from comms.iridium.pipeline import IridiumAcarsPipeline, build_stage_commands
 from comms.iridium.tools import find_tools
 from i18n import _
@@ -150,10 +151,15 @@ class IridiumTab(QWidget):
         self._recorder: RawIqRecorder | None = None
         self._pipeline: IridiumAcarsPipeline | None = None
         self._last_decoder_lines: list[str] = []
+        self._live: LiveReceiver | None = None
+        self._decoded_total = 0
         self._build_ui()
         self._message_received.connect(self._add_message)
         self._decoder_status.connect(self._on_decoder_status)
         self._decoder_finished.connect(self._on_decode_done)
+        self._live_timer = QTimer(self)
+        self._live_timer.setInterval(1000)
+        self._live_timer.timeout.connect(self._refresh_live)
         self._timer = QTimer(self)
         self._timer.setInterval(500)
         self._timer.timeout.connect(self._refresh)
@@ -228,6 +234,11 @@ class IridiumTab(QWidget):
         root.addWidget(note)
 
         decode = QHBoxLayout()
+        self._btn_live = QPushButton(_("▶ Start Live"))
+        self._btn_live_stop = QPushButton(_("■ Stop Live"))
+        self._btn_live_stop.setEnabled(False)
+        decode.addWidget(self._btn_live)
+        decode.addWidget(self._btn_live_stop)
         self._btn_decode = QPushButton(_("📂 Decode Recording…"))
         self._btn_decode_stop = QPushButton(_("■ Stop Decoding"))
         self._btn_decode_stop.setEnabled(False)
@@ -246,6 +257,8 @@ class IridiumTab(QWidget):
         self._table.verticalHeader().setVisible(False)
         self._table.horizontalHeader().setSectionResizeMode(5, QHeaderView.ResizeMode.Stretch)
         root.addWidget(self._table, 1)
+        self._btn_live.clicked.connect(self._on_live_start)
+        self._btn_live_stop.clicked.connect(self._on_live_stop)
         self._btn_decode.clicked.connect(self._on_decode)
         self._btn_decode_stop.clicked.connect(self._on_decode_stop)
 
@@ -378,6 +391,118 @@ class IridiumTab(QWidget):
         if name:
             self.decode_file(Path(name))
 
+    # -- live reception ---------------------------------------------------
+
+    def _on_live_start(self) -> None:
+        if self._live is not None or self._pipeline is not None:
+            return
+        self._update_device_label()
+        info = device_info_from_settings(load_sdr_settings())
+        if info is None or info.hardware_driver != "hackrf":
+            self._lbl_decode.setText(_("Select a HackRF in Radio > Rig Settings > SDR Settings."))
+            return
+        tools = find_tools()
+        if tools is None:
+            self._lbl_decode.setText(
+                _("The Iridium decoder (gr-iridium and iridium-toolkit) is not installed.")
+            )
+            return
+        center_hz = round(self._spin_center.value() * 1e6)
+        rate = self._selected_rate()
+        stages = build_stage_commands(
+            tools.extractor,
+            tools.toolkit_dir,
+            tools.python,
+            center_hz=center_hz,
+            sample_rate_hz=rate,
+        )
+        pipeline = IridiumAcarsPipeline(
+            stages,
+            self._message_received.emit,
+            self._decoder_status.emit,
+            lambda _rc: self._decoder_finished.emit(),
+        )
+        try:
+            pipeline.start()
+        except OSError as exc:
+            self._lbl_decode.setText(_("Could not start the decoder: {error}").format(error=exc))
+            return
+        self._disconnect_sdr()
+        live = LiveReceiver(info, pipeline)
+        if not live.start(
+            center_hz=center_hz,
+            sample_rate_hz=rate,
+            gain_db=float(self._spin_gain.value()),
+            bias_tee=self._chk_bias.isChecked(),
+        ):
+            pipeline.stop()
+            self._reenable_sdr_tab()
+            self._lbl_decode.setText(live.error)
+            return
+        self._pipeline = pipeline
+        self._live = live
+        self._decoded_total = 0
+        self._last_decoder_lines = []
+        self._table.setRowCount(0)
+        self._set_live_ui(True)
+        self._live_timer.start()
+        self._refresh_live()
+
+    def _live_summary(self, live: LiveReceiver) -> str:
+        return _(
+            "{sec:.0f} s   bursts decoded: {bursts}   ACARS: {acars}   "
+            "received: {pct:.0f}%   overflows: {ov}   dropped: {drop}"
+        ).format(
+            sec=live.elapsed_s,
+            bursts=self._decoded_total,
+            acars=self._table.rowCount(),
+            pct=100 * live.received_fraction,
+            ov=live.overflows,
+            drop=live.dropped_blocks,
+        )
+
+    def _refresh_live(self) -> None:
+        live = self._live
+        if live is None:
+            return
+        if live.error:
+            self._finish_live(live.error)
+            return
+        self._lbl_decode.setText(_("Live: ") + self._live_summary(live))
+
+    def _on_live_stop(self) -> None:
+        if self._live is not None:
+            self._finish_live(_("Stopped. ") + self._live_summary(self._live))
+
+    def _finish_live(self, text: str) -> None:
+        live, pipeline = self._live, self._pipeline
+        if live is None:
+            return
+        self._live_timer.stop()
+        self._live = None
+        live.stop()
+        if pipeline is not None:
+            pipeline.stop()
+        self._pipeline = None
+        self._set_live_ui(False)
+        self._reenable_sdr_tab()
+        self._lbl_decode.setText(text)
+
+    def _set_live_ui(self, live: bool) -> None:
+        self._btn_live.setEnabled(not live)
+        self._btn_live_stop.setEnabled(live)
+        for w in (
+            self._btn_rec,
+            self._btn_decode,
+            self._spin_center,
+            self._combo_rate,
+            self._spin_gain,
+            self._chk_bias,
+        ):
+            w.setEnabled(not live)
+
+    # -- file decoding ----------------------------------------------------
+
     def decode_file(self, path: Path) -> bool:
         """Start decoding a recording; return False (with a status message) on failure."""
         if self._pipeline is not None:
@@ -422,7 +547,7 @@ class IridiumTab(QWidget):
     def _add_message(self, msg: IridiumAcarsMessage) -> None:
         row = self._table.rowCount()
         self._table.insertRow(row)
-        direction = {"uplink": _("Uplink"), "downlink": _("Downlink")}.get(
+        direction = {"uplink": _("From aircraft"), "downlink": _("To aircraft")}.get(
             msg.direction, msg.direction
         )
         text = msg.text.replace("\r", " ").replace("\n", " ").strip()
@@ -434,8 +559,15 @@ class IridiumTab(QWidget):
 
     def _on_decoder_status(self, line: str) -> None:
         self._last_decoder_lines = [*self._last_decoder_lines[-4:], line]
+        total = parse_decoded_total(line)
+        if total is not None:
+            self._decoded_total = total
 
     def _on_decode_done(self) -> None:
+        if self._live is not None:
+            detail = self._last_decoder_lines[-1] if self._last_decoder_lines else ""
+            self._finish_live(_("Decoding failed: {detail}").format(detail=detail))
+            return
         pipeline = self._pipeline
         if pipeline is None:
             return
@@ -453,7 +585,7 @@ class IridiumTab(QWidget):
             )
 
     def _on_decode_stop(self) -> None:
-        if self._pipeline is None:
+        if self._pipeline is None or self._live is not None:
             return
         self._pipeline.stop()
         self._pipeline = None
@@ -464,9 +596,11 @@ class IridiumTab(QWidget):
         self._btn_decode.setEnabled(not decoding)
         self._btn_decode_stop.setEnabled(decoding)
         self._btn_rec.setEnabled(not decoding)
+        self._btn_live.setEnabled(not decoding)
 
     def _set_recording_ui(self, recording: bool) -> None:
         self._btn_decode.setEnabled(not recording)
+        self._btn_live.setEnabled(not recording)
         self._btn_rec.setEnabled(not recording)
         self._btn_stop.setEnabled(recording)
         for w in (self._spin_center, self._combo_rate, self._spin_gain, self._spin_minutes):
@@ -488,6 +622,7 @@ class IridiumTab(QWidget):
 
     def closeEvent(self, event: QCloseEvent) -> None:
         """Stop a running recording or decoding and give the SDR back."""
+        self._on_live_stop()
         self._on_decode_stop()
         self._timer.stop()
         if self._recorder is not None:

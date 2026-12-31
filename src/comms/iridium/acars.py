@@ -18,7 +18,9 @@ class IridiumAcarsMessage:
     """One decoded ACARS message received over Iridium."""
 
     timestamp: str  # ISO 8601, as reported by iridium-toolkit (UTC)
-    direction: str  # "uplink" (ground to air) or "downlink" (air to ground)
+    # Radio link direction, not the ACARS sense of the words: "uplink" is aircraft
+    # to satellite, "downlink" is satellite to aircraft.
+    direction: str
     registration: str  # aircraft registration / tail number, without padding dots
     flight: str
     label: str

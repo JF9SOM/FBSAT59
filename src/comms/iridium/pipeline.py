@@ -56,8 +56,8 @@ def build_stage_commands(
     """Return the argv lists of the extractor, parser and reassembler stages.
 
     ``start_time`` is the Unix time of the first sample (default: now).
-    With ``input_file`` the extractor reads that recording without skipping
-    samples instead of reading standard input.
+    With ``input_file`` the extractor reads that recording instead of standard
+    input.
     """
     # The toolkit reads each frame's wall-clock time from this id.  Without it a
     # stdin stream is labelled "stdin" and the reassembler crashes on it.
@@ -74,9 +74,12 @@ def build_stage_commands(
         str(decimation),
         "--file-info",
         file_info,
+        # Also for live input: without it the extractor's frame times are offsets
+        # from its own clock (weeks in the future), not from start_time.
+        "--offline",
     ]
     if input_file is not None:
-        extractor_cmd += ["--offline", str(input_file)]
+        extractor_cmd.append(str(input_file))
     # --perfect drops frames that only parsed after error correction; --filter IridiumDAMessage
     # keeps data frames only (voice and signalling frames never go further).
     parser_cmd = [
@@ -127,6 +130,7 @@ class IridiumAcarsPipeline:
         self._stopping = threading.Event()
         self._write_lock = threading.Lock()
         self.return_codes: list[int] = []  # filled by stop()
+        self._reads_file = Path(self._stages[0][-1]).suffix == ".ci8"
 
     @property
     def running(self) -> bool:
@@ -215,7 +219,7 @@ class IridiumAcarsPipeline:
         """Stop the chain; safe to call more than once."""
         self._stopping.set()
         # A file reader does not notice the closed stdin.
-        if self._procs and "--offline" in self._stages[0] and self._procs[0].poll() is None:
+        if self._procs and self._reads_file and self._procs[0].poll() is None:
             self._procs[0].terminate()
         if self._procs:
             stdin = self._procs[0].stdin
