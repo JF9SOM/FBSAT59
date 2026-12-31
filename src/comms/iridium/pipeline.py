@@ -20,6 +20,7 @@ import os
 import subprocess
 import sys
 import threading
+import time
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
@@ -49,8 +50,15 @@ def build_stage_commands(
     sample_format: str = HACKRF_SAMPLE_FORMAT,
     decimation: int = DEFAULT_DECIMATION,
     station: str | None = None,
+    start_time: float | None = None,
 ) -> list[list[str]]:
-    """Return the argv lists of the extractor, parser and reassembler stages."""
+    """Return the argv lists of the extractor, parser and reassembler stages.
+
+    ``start_time`` is the Unix time of the first sample (default: now).
+    """
+    # The toolkit reads each frame's wall-clock time from this id.  Without it a
+    # stdin stream is labelled "stdin" and the reassembler crashes on it.
+    file_info = f"i-{int(time.time() if start_time is None else start_time)}-t1"
     extractor_cmd = [
         *extractor,
         "-f",
@@ -61,6 +69,8 @@ def build_stage_commands(
         str(center_hz),
         "-D",
         str(decimation),
+        "--file-info",
+        file_info,
     ]
     # --perfect drops frames that only parsed after error correction; --filter IridiumDAMessage
     # keeps data frames only (voice and signalling frames never go further).

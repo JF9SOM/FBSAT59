@@ -105,3 +105,9 @@ def test_stop_without_start_is_safe() -> None:
     pipe = IridiumAcarsPipeline([["a"], ["b"], ["c"]], on_message=lambda m: None)
     pipe.stop()
     assert not pipe.running
+
+
+def test_extractor_gets_timestamped_file_id() -> None:
+    stages = build_stage_commands(["x"], Path("t"), ["python"], start_time=1700000000.7)
+    extractor = stages[0]
+    assert extractor[extractor.index("--file-info") + 1] == "i-1700000000-t1"

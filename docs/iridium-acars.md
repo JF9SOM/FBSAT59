@@ -10,7 +10,13 @@ Iridium の公開 ACARS だけを受信・表示する。秘密通信は対象�
 
 - `src/comms/iridium/acars.py` / `pipeline.py` — 抽出器 → パーサー（`--filter IDA`）→ リアセンブラー
   （`-m libacars -a json`）の3段パイプライン。ACARS を含まない行は `parse_acars_json_line()` で捨てる
-  （プライバシーの唯一の関門）。スタブプロセスでのテストのみ。**実物の gr-iridium は未実行**。
+  （プライバシーの唯一の関門）。テストはスタブプロセス。Mac では実物で通し確認済み（2026-12-31、2 分の録音、終了コードはすべて 0、
+  ACARS は 0 件なので ACARS の JSON 解析は実データ未確認）。
+- Mac の開発用導入: conda 環境 `iridium`（`gnuradio-iridium crcmod pyproj`）、`~/iridium-tools/` に
+  iridium-toolkit、libacars はソースからビルドして同環境へ（`libacars.py` は `libacars-2.so` という名前で
+  読むので `libacars-2.dylib` へのシンボリックリンクが要る）。
+- 抽出器には `--file-info i-<開始UNIX時刻>-t1` が必須。無いと標準入力のフレームが `stdin` という識別名になり、
+  reassembler が落ちる。パーサーの絞り込み名は `IridiumDAMessage`（`IDA` は KeyError）。
 - `src/sdr/raw_recorder.py` + `src/ui/iridium_tab.py`（Communications > Iridium）— HackRF の生 int8 I/Q
   （ci8）を 10 Msps で直接ファイルへ書く。1 分約 1.2 GB。SoapyRemote 経由の HackRF（`remote:driver=hackrf`）でも録音でき、ネットワーク上も CS8 で送る。\n  Windows・USB 直結の HackRF では未検証。
 
