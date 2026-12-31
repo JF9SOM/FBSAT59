@@ -54,7 +54,7 @@ SAMPLE_RATE_CHOICES: list[tuple[str, int]] = [
     ("10 Msps (whole band)", 10_000_000),
     ("5 Msps (half band, half the size)", 5_000_000),
 ]
-DEFAULT_GAIN_DB = 60
+DEFAULT_GAIN_DB = 70
 DEFAULT_MINUTES = 2
 
 
@@ -192,6 +192,8 @@ class IridiumTab(QWidget):
         self._spin_minutes.setSuffix(_(" min"))
         self._spin_minutes.setValue(DEFAULT_MINUTES)
         self._chk_bias = QCheckBox(_("Bias-T (powers an external LNA)"))
+        # On by default: the usual L-band antennas are active ones.
+        self._chk_bias.setChecked(True)
         grid.addWidget(QLabel(_("Center:")), 0, 0)
         grid.addWidget(self._spin_center, 0, 1)
         grid.addWidget(QLabel(_("Sample rate:")), 0, 2)
