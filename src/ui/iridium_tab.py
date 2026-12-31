@@ -255,6 +255,9 @@ class IridiumTab(QWidget):
         )
         self._table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self._table.verticalHeader().setVisible(False)
+        # Wide enough for a full ISO 8601 time, whatever the font.
+        metrics = self._table.fontMetrics()
+        self._table.setColumnWidth(0, metrics.horizontalAdvance("2000-00-00T00:00:00+00:00") + 24)
         self._table.horizontalHeader().setSectionResizeMode(5, QHeaderView.ResizeMode.Stretch)
         root.addWidget(self._table, 1)
         self._btn_live.clicked.connect(self._on_live_start)
