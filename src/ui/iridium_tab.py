@@ -293,8 +293,8 @@ class IridiumTab(QWidget):
     def _apply_mode(self) -> None:
         """Show only the controls that belong to the selected mode."""
         live = self._btn_mode_live.isChecked()
-        for w in (self._btn_live, self._btn_live_stop):
-            w.setVisible(live)
+        for btn in (self._btn_live, self._btn_live_stop):
+            btn.setVisible(live)
         for w in (
             self._lbl_length,
             self._spin_minutes,
