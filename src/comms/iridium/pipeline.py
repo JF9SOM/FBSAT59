@@ -62,14 +62,14 @@ def build_stage_commands(
         "-D",
         str(decimation),
     ]
-    # --perfect drops frames that only parsed after error correction; --filter IDA
+    # --perfect drops frames that only parsed after error correction; --filter IridiumDAMessage
     # keeps data frames only (voice and signalling frames never go further).
     parser_cmd = [
         *python,
         str(toolkit_dir / "iridium-parser.py"),
         "--perfect",
         "--filter",
-        "IDA",
+        "IridiumDAMessage",
         "-o",
         "line",
     ]

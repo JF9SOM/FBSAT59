@@ -65,7 +65,7 @@ def test_build_stage_commands() -> None:
     assert extractor[extractor.index("-f") + 1] == "ci8"
     assert extractor[extractor.index("-r") + 1] == "10000000"
     # Only data frames are forwarded, and only ACARS comes out.
-    assert parser[parser.index("--filter") + 1] == "IDA"
+    assert parser[parser.index("--filter") + 1] == "IridiumDAMessage"
     assert "libacars" in reassembler
     assert reassembler[-2:] == ["--station", "JF9SOM"]
 
