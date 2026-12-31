@@ -241,3 +241,17 @@ def test_parse_decoded_total() -> None:
     )
     assert live.parse_decoded_total(line) == 109
     assert live.parse_decoded_total("fft_burst_tagger :info:") is None
+
+
+def test_mode_buttons_hide_the_other_modes_controls(
+    qtbot: QtBot, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(iridium_tab, "load_sdr_settings", lambda: {})
+    tab = iridium_tab.IridiumTab()
+    qtbot.addWidget(tab)
+    recording = (tab._btn_rec, tab._bar, tab._btn_decode, tab._lbl_estimate, tab._lbl_note)
+    assert not tab._btn_live.isHidden() and all(w.isHidden() for w in recording)
+    tab._btn_mode_record.click()
+    assert tab._btn_live.isHidden() and not any(w.isHidden() for w in recording)
+    tab._set_recording_ui(True)
+    assert not tab._btn_mode_live.isEnabled()

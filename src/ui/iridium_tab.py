@@ -23,6 +23,7 @@ from typing import Any
 from PySide6.QtCore import QTimer, Signal
 from PySide6.QtGui import QCloseEvent
 from PySide6.QtWidgets import (
+    QButtonGroup,
     QCheckBox,
     QComboBox,
     QDoubleSpinBox,
@@ -154,6 +155,7 @@ class IridiumTab(QWidget):
         self._live: LiveReceiver | None = None
         self._decoded_total = 0
         self._build_ui()
+        self._apply_mode()
         self._message_received.connect(self._add_message)
         self._decoder_status.connect(self._on_decoder_status)
         self._decoder_finished.connect(self._on_decode_done)
@@ -170,6 +172,20 @@ class IridiumTab(QWidget):
 
     def _build_ui(self) -> None:
         root = QVBoxLayout(self)
+        modes = QHBoxLayout()
+        self._btn_mode_live = QPushButton(_("Live Mode"))
+        self._btn_mode_record = QPushButton(_("Recording Mode"))
+        self._mode_group = QButtonGroup(self)
+        for btn in (self._btn_mode_live, self._btn_mode_record):
+            btn.setCheckable(True)
+            # A checked button must stand out in both light and dark themes.
+            btn.setStyleSheet("QPushButton:checked { background: #2d6cdf; color: white; }")
+            self._mode_group.addButton(btn)
+            modes.addWidget(btn)
+        self._btn_mode_live.setChecked(True)
+        self._btn_mode_live.toggled.connect(self._apply_mode)
+        modes.addStretch(1)
+        root.addLayout(modes)
         self._lbl_device = QLabel()
         self._lbl_device.setWordWrap(True)
         root.addWidget(self._lbl_device)
@@ -200,7 +216,8 @@ class IridiumTab(QWidget):
         grid.addWidget(self._combo_rate, 0, 3)
         grid.addWidget(QLabel(_("RF gain:")), 1, 0)
         grid.addWidget(self._spin_gain, 1, 1)
-        grid.addWidget(QLabel(_("Length:")), 1, 2)
+        self._lbl_length = QLabel(_("Length:"))
+        grid.addWidget(self._lbl_length, 1, 2)
         grid.addWidget(self._spin_minutes, 1, 3)
         grid.addWidget(self._chk_bias, 2, 0, 1, 4)
         grid.setColumnStretch(4, 1)
@@ -226,14 +243,14 @@ class IridiumTab(QWidget):
         self._lbl_status = QLabel(_("Ready."))
         self._lbl_status.setWordWrap(True)
         root.addWidget(self._lbl_status)
-        note = QLabel(
+        self._lbl_note = QLabel(
             _(
                 "The recording holds every signal in the band, including traffic that is "
                 "not public. Keep the file on this computer and do not share it."
             )
         )
-        note.setWordWrap(True)
-        root.addWidget(note)
+        self._lbl_note.setWordWrap(True)
+        root.addWidget(self._lbl_note)
 
         decode = QHBoxLayout()
         self._btn_live = QPushButton(_("▶ Start Live"))
@@ -272,6 +289,31 @@ class IridiumTab(QWidget):
         self._btn_folder.clicked.connect(self._on_open_folder)
         self._combo_rate.currentIndexChanged.connect(self._update_estimate)
         self._spin_minutes.valueChanged.connect(self._update_estimate)
+
+    def _apply_mode(self) -> None:
+        """Show only the controls that belong to the selected mode."""
+        live = self._btn_mode_live.isChecked()
+        for w in (self._btn_live, self._btn_live_stop):
+            w.setVisible(live)
+        for w in (
+            self._lbl_length,
+            self._spin_minutes,
+            self._lbl_estimate,
+            self._btn_rec,
+            self._btn_stop,
+            self._btn_folder,
+            self._bar,
+            self._lbl_status,
+            self._lbl_note,
+            self._btn_decode,
+            self._btn_decode_stop,
+        ):
+            w.setVisible(not live)
+
+    def _set_mode_enabled(self, enabled: bool) -> None:
+        """Lock the mode while something is running, so its Stop button stays visible."""
+        self._btn_mode_live.setEnabled(enabled)
+        self._btn_mode_record.setEnabled(enabled)
 
     def _update_device_label(self) -> None:
         info = device_info_from_settings(load_sdr_settings())
@@ -495,6 +537,7 @@ class IridiumTab(QWidget):
         self._lbl_decode.setText(text)
 
     def _set_live_ui(self, live: bool) -> None:
+        self._set_mode_enabled(not live)
         self._btn_live.setEnabled(not live)
         self._btn_live_stop.setEnabled(live)
         for w in (
@@ -601,12 +644,14 @@ class IridiumTab(QWidget):
         self._lbl_decode.setText(_("Decoding stopped."))
 
     def _set_decoding_ui(self, decoding: bool) -> None:
+        self._set_mode_enabled(not decoding)
         self._btn_decode.setEnabled(not decoding)
         self._btn_decode_stop.setEnabled(decoding)
         self._btn_rec.setEnabled(not decoding)
         self._btn_live.setEnabled(not decoding)
 
     def _set_recording_ui(self, recording: bool) -> None:
+        self._set_mode_enabled(not recording)
         self._btn_decode.setEnabled(not recording)
         self._btn_live.setEnabled(not recording)
         self._btn_rec.setEnabled(not recording)

@@ -9790,3 +9790,11 @@ msgstr "機体から"
 #: src/ui/iridium_tab.py
 msgid "To aircraft"
 msgstr "機体あて"
+
+#: src/ui/iridium_tab.py
+msgid "Live Mode"
+msgstr "ライブモード"
+
+#: src/ui/iridium_tab.py
+msgid "Recording Mode"
+msgstr "録音モード"

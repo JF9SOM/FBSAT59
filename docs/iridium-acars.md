@@ -28,6 +28,11 @@ float32 だと 1 分 4.8 GB になり Python では処理も追いつかない�
 `read_raw()` が CS8 のまま渡す（Windows の `HackRfDirectDevice` は raw モードでコールバックが
 バイト列をそのままキューへ入れる）。
 
+## 画面のモード
+
+最上部の「Live Mode / Recording Mode」で切り替える（既定はライブ）。もう一方のモードの部品は隠し、
+動作中は切り替えできない。
+
 ## 録音のデコード（Iridium タブ）
 
 `📂 Decode Recording…` が `.ci8` を3段のパイプラインに通し、ACARS だけを表に出す（保存しない）。
