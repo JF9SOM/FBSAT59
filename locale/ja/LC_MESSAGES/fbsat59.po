@@ -2636,6 +2636,10 @@ msgstr "(アプリの再起動後に反映されます)"
 msgid "Add Remote Host…"
 msgstr "リモートホストを追加…"
 
+#: src/ui/rig_dialog.py:1129
+msgid "Remote SDRs cannot be used in the METEOR tab."
+msgstr "METEORタブではリモートSDRは使用できません。"
+
 #: src/ui/rig_dialog.py:1121
 msgid ""
 "Connect to an SDR on another machine running SoapySDRServer\n"

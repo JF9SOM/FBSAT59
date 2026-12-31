@@ -1129,6 +1129,11 @@ class _SdrSettingsPanel(QWidget):
         self._remove_remote_btn.clicked.connect(self._on_remove_remote_host)
         remote_row.addWidget(self._add_remote_btn)
         remote_row.addWidget(self._remove_remote_btn)
+        # The METEOR tab launches SatDump, which opens the SDR itself and
+        # cannot reach SoapyRemote hosts, so warn here where they are added.
+        _remote_meteor_note = QLabel(_("Remote SDRs cannot be used in the METEOR tab."))
+        _remote_meteor_note.setStyleSheet("color: gray; font-size: 10px;")
+        remote_row.addWidget(_remote_meteor_note)
         remote_row.addStretch()
         dev_form.addRow("", remote_row)
 
