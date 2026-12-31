@@ -9702,3 +9702,70 @@ msgstr ""
 "このファイルの{n}個のパケットは、どの衛星のものか分かりません。{name}として保存します。\n"
 "\n"
 "この衛星でよいですか？"
+
+#: src/ui/iridium_tab.py
+msgid "📂 Decode Recording…"
+msgstr "📂 録音をデコード…"
+
+#: src/ui/iridium_tab.py
+msgid "■ Stop Decoding"
+msgstr "■ デコード中止"
+
+#: src/ui/iridium_tab.py
+msgid "Only public ACARS messages are shown; nothing else."
+msgstr "公開ACARSメッセージだけを表示します。それ以外は表示しません。"
+
+#: src/ui/iridium_tab.py
+msgid "Direction"
+msgstr "方向"
+
+#: src/ui/iridium_tab.py
+msgid "Aircraft"
+msgstr "機体番号"
+
+#: src/ui/iridium_tab.py
+msgid "Flight"
+msgstr "便名"
+
+#: src/ui/iridium_tab.py
+msgid "Label"
+msgstr "ラベル"
+
+#: src/ui/iridium_tab.py
+msgid "Text"
+msgstr "本文"
+
+#: src/ui/iridium_tab.py
+msgid "Iridium recordings (*.ci8)"
+msgstr "Iridium録音 (*.ci8)"
+
+#: src/ui/iridium_tab.py
+msgid "The Iridium decoder (gr-iridium and iridium-toolkit) is not installed."
+msgstr "Iridiumデコーダー（gr-iridiumとiridium-toolkit）が導入されていません。"
+
+#: src/ui/iridium_tab.py
+#, python-brace-format
+msgid "Could not start the decoder: {error}"
+msgstr "デコーダーを起動できませんでした: {error}"
+
+#: src/ui/iridium_tab.py
+msgid "Uplink"
+msgstr "アップリンク"
+
+#: src/ui/iridium_tab.py
+msgid "Downlink"
+msgstr "ダウンリンク"
+
+#: src/ui/iridium_tab.py
+#, python-brace-format
+msgid "Decoding failed: {detail}"
+msgstr "デコードに失敗しました: {detail}"
+
+#: src/ui/iridium_tab.py
+#, python-brace-format
+msgid "Decoding finished: {n} ACARS messages."
+msgstr "デコード完了: ACARSメッセージ {n}件。"
+
+#: src/ui/iridium_tab.py
+msgid "Decoding stopped."
+msgstr "デコードを中止しました。"

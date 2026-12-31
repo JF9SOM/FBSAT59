@@ -28,6 +28,13 @@ float32 だと 1 分 4.8 GB になり Python では処理も追いつかない�
 `read_raw()` が CS8 のまま渡す（Windows の `HackRfDirectDevice` は raw モードでコールバックが
 バイト列をそのままキューへ入れる）。
 
+## 録音のデコード（Iridium タブ）
+
+`📂 Decode Recording…` が `.ci8` を3段のパイプラインに通し、ACARS だけを表に出す（保存しない）。
+デコーダーの場所は `comms/iridium/tools.py`（`~/<conda>/envs/iridium` と `~/iridium-tools/iridium-toolkit`、
+環境変数 `FBSAT59_IRIDIUM_ENV` / `FBSAT59_IRIDIUM_TOOLKIT` で変更）。周波数・レート・開始時刻は録音の
+`.json`、無ければファイル名から読む。Windows は未確認。リアルタイム受信は画面に未接続。
+
 ## 受信（デコード）は衛星の TLE を必要としない
 
 gr-iridium は各バーストの周波数（Doppler ±約 37 kHz）を自分で推定する。Iridium の衛星グループ
@@ -40,6 +47,5 @@ gr-iridium は各バーストの周波数（Doppler ±約 37 kHz）を自分で�
 
 ## 未着手
 
-gr-iridium のバンドル（conda-pack、CI）・インストールダイアログ・Iridium タブへのデコード表示・
-録音ファイルのオフラインデコード・Inmarsat Aero。`docs/sdr.md` / `docs/roadmap.md` の
+gr-iridium のバンドル（conda-pack、CI）・インストールダイアログ・Inmarsat Aero。`docs/sdr.md` / `docs/roadmap.md` の
 「Inmarsat-C (STD-C)」は「Inmarsat Aero」の誤り（要修正）。

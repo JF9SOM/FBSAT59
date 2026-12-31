@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 import time
 from datetime import UTC, datetime
 from pathlib import Path
@@ -10,6 +11,8 @@ from typing import Any
 import pytest
 from pytestqt.qtbot import QtBot
 
+from comms.iridium.acars import IridiumAcarsMessage
+from comms.iridium.tools import find_tools
 from sdr import raw_recorder
 from sdr.device import SdrDeviceInfo
 from sdr.raw_recorder import RawIqRecorder, estimate_bytes
@@ -154,3 +157,53 @@ def test_tab_builds_and_updates_estimate(qtbot: QtBot, monkeypatch: pytest.Monke
     assert "12.0 GB" in tab._lbl_estimate.text()
     tab._on_record()  # no SDR configured: must not start anything
     assert tab._recorder is None
+
+
+def test_recording_parameters_prefer_the_sidecar(tmp_path: Path) -> None:
+    path = tmp_path / "iridium_20260101_000000_1621.000M_5Msps.ci8"
+    path.write_bytes(b"\0" * 20_000_000)  # 2 s at 5 Msps
+    center, rate, start = iridium_tab.recording_parameters(path, 1622e6, 10e6)
+    assert (center, rate) == (1_621_000_000, 5_000_000)
+    assert abs(start - (path.stat().st_mtime - 2.0)) < 0.01
+    path.with_suffix(".json").write_text(
+        '{"center_hz": 1623e6, "sample_rate_hz": 10e6, "start_utc": "2026-01-01T00:00:00+00:00"}'
+    )
+    assert iridium_tab.recording_parameters(path, 0, 0) == (
+        1_623_000_000,
+        10_000_000,
+        1767225600.0,
+    )
+
+
+def test_tab_shows_messages_and_reports_missing_decoder(
+    qtbot: QtBot, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(iridium_tab, "load_sdr_settings", lambda: {})
+    monkeypatch.setattr(iridium_tab, "find_tools", lambda: None)
+    tab = iridium_tab.IridiumTab()
+    qtbot.addWidget(tab)
+    assert tab.decode_file(tmp_path / "x.ci8") is False
+    assert "gr-iridium" in tab._lbl_decode.text()
+    msg = IridiumAcarsMessage(
+        "2026-01-01T00:00:00Z", "downlink", "N0CALL", "XX0001", "H1", "1", "", "2", "A\nB", True
+    )
+    tab._add_message(msg)
+    assert tab._table.rowCount() == 1
+    item = tab._table.item(0, 5)
+    assert item is not None and item.text() == "A B"
+
+
+def test_find_tools(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("FBSAT59_IRIDIUM_ENV", raising=False)
+    monkeypatch.delenv("FBSAT59_IRIDIUM_TOOLKIT", raising=False)
+    assert find_tools(tmp_path) is None
+    env = tmp_path / "radioconda" / "envs" / "iridium"
+    toolkit = tmp_path / "iridium-tools" / "iridium-toolkit"
+    sub = "" if sys.platform == "win32" else "bin"
+    lib = "Library/bin" if sys.platform == "win32" else "bin"
+    name = "python.exe" if sys.platform == "win32" else "python"
+    for f in (env / sub / name, env / lib / "iridium-extractor", toolkit / "iridium-parser.py"):
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.touch()
+    tools = find_tools(tmp_path)
+    assert tools is not None and tools.toolkit_dir == toolkit

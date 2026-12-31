@@ -11,6 +11,7 @@ public.  Keep the files local and do not share them.
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import sqlite3
 import subprocess
@@ -19,22 +20,29 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import QTimer
+from PySide6.QtCore import QTimer, Signal
 from PySide6.QtGui import QCloseEvent
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
     QDoubleSpinBox,
+    QFileDialog,
     QGridLayout,
     QHBoxLayout,
+    QHeaderView,
     QLabel,
     QProgressBar,
     QPushButton,
     QSpinBox,
+    QTableWidget,
+    QTableWidgetItem,
     QVBoxLayout,
     QWidget,
 )
 
+from comms.iridium.acars import IridiumAcarsMessage
+from comms.iridium.pipeline import IridiumAcarsPipeline, build_stage_commands
+from comms.iridium.tools import find_tools
 from i18n import _
 from sdr.device import SdrDeviceInfo
 from sdr.raw_recorder import RawIqRecorder, estimate_bytes
@@ -97,8 +105,38 @@ def device_info_from_settings(sdr: dict[str, Any]) -> SdrDeviceInfo | None:
     )
 
 
+def recording_parameters(
+    path: Path, default_center_hz: float, default_rate_hz: float
+) -> tuple[int, int, float]:
+    """Return (centre Hz, sample rate Hz, start Unix time) of a ci8 recording.
+
+    Read from the ``.json`` file written next to the recording, else from the
+    file name, else from the defaults.
+    """
+    center, rate, start = default_center_hz, default_rate_hz, 0.0
+    m = re.search(r"_(\d+(?:\.\d+)?)M_(\d+(?:\.\d+)?)Msps", path.name)
+    if m:
+        center, rate = float(m.group(1)) * 1e6, float(m.group(2)) * 1e6
+    try:
+        meta = json.loads(path.with_suffix(".json").read_text(encoding="utf-8"))
+        center = float(meta.get("center_hz", center))
+        rate = float(meta.get("sample_rate_hz", rate))
+        start = datetime.fromisoformat(str(meta["start_utc"])).timestamp()
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        pass
+    if start <= 0:
+        stat = path.stat()
+        start = stat.st_mtime - stat.st_size / (2 * rate)
+    return round(center), round(rate), start
+
+
 class IridiumTab(QWidget):
     """Non-resident tab opened from Communications > Iridium."""
+
+    # Emitted from the decoder's reader threads.
+    _message_received = Signal(object)
+    _decoder_status = Signal(str)
+    _decoder_finished = Signal()
 
     def __init__(
         self,
@@ -110,7 +148,12 @@ class IridiumTab(QWidget):
         self._sdr_control_tab = sdr_control_tab
         self._sdr_widget = sdr_widget
         self._recorder: RawIqRecorder | None = None
+        self._pipeline: IridiumAcarsPipeline | None = None
+        self._last_decoder_lines: list[str] = []
         self._build_ui()
+        self._message_received.connect(self._add_message)
+        self._decoder_status.connect(self._on_decoder_status)
+        self._decoder_finished.connect(self._on_decode_done)
         self._timer = QTimer(self)
         self._timer.setInterval(500)
         self._timer.timeout.connect(self._refresh)
@@ -183,7 +226,28 @@ class IridiumTab(QWidget):
         )
         note.setWordWrap(True)
         root.addWidget(note)
-        root.addStretch(1)
+
+        decode = QHBoxLayout()
+        self._btn_decode = QPushButton(_("📂 Decode Recording…"))
+        self._btn_decode_stop = QPushButton(_("■ Stop Decoding"))
+        self._btn_decode_stop.setEnabled(False)
+        decode.addWidget(self._btn_decode)
+        decode.addWidget(self._btn_decode_stop)
+        decode.addStretch(1)
+        root.addLayout(decode)
+        self._lbl_decode = QLabel(_("Only public ACARS messages are shown; nothing else."))
+        self._lbl_decode.setWordWrap(True)
+        root.addWidget(self._lbl_decode)
+        self._table = QTableWidget(0, 6)
+        self._table.setHorizontalHeaderLabels(
+            [_("Time (UTC)"), _("Direction"), _("Aircraft"), _("Flight"), _("Label"), _("Text")]
+        )
+        self._table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self._table.verticalHeader().setVisible(False)
+        self._table.horizontalHeader().setSectionResizeMode(5, QHeaderView.ResizeMode.Stretch)
+        root.addWidget(self._table, 1)
+        self._btn_decode.clicked.connect(self._on_decode)
+        self._btn_decode_stop.clicked.connect(self._on_decode_stop)
 
         self._btn_rec.clicked.connect(self._on_record)
         self._btn_stop.clicked.connect(self._on_stop)
@@ -302,7 +366,107 @@ class IridiumTab(QWidget):
             self._update_estimate()
         self._lbl_status.setText(text)
 
+    # -- decoding ---------------------------------------------------------
+
+    def _on_decode(self) -> None:
+        name, _filter = QFileDialog.getOpenFileName(
+            self,
+            _("Decode Recording"),
+            str(self._ensure_dir()),
+            _("Iridium recordings (*.ci8)"),
+        )
+        if name:
+            self.decode_file(Path(name))
+
+    def decode_file(self, path: Path) -> bool:
+        """Start decoding a recording; return False (with a status message) on failure."""
+        if self._pipeline is not None:
+            return False
+        tools = find_tools()
+        if tools is None:
+            self._lbl_decode.setText(
+                _("The Iridium decoder (gr-iridium and iridium-toolkit) is not installed.")
+            )
+            return False
+        try:
+            center, rate, start = recording_parameters(
+                path, self._spin_center.value() * 1e6, self._selected_rate()
+            )
+            stages = build_stage_commands(
+                tools.extractor,
+                tools.toolkit_dir,
+                tools.python,
+                center_hz=center,
+                sample_rate_hz=rate,
+                start_time=start,
+                input_file=path,
+            )
+            pipeline = IridiumAcarsPipeline(
+                stages,
+                self._message_received.emit,
+                self._decoder_status.emit,
+                lambda _rc: self._decoder_finished.emit(),
+            )
+            pipeline.start()
+        except OSError as exc:
+            self._lbl_decode.setText(_("Could not start the decoder: {error}").format(error=exc))
+            return False
+        pipeline.close_input()
+        self._pipeline = pipeline
+        self._last_decoder_lines = []
+        self._table.setRowCount(0)
+        self._set_decoding_ui(True)
+        self._lbl_decode.setText(_("Decoding {name}…").format(name=path.name))
+        return True
+
+    def _add_message(self, msg: IridiumAcarsMessage) -> None:
+        row = self._table.rowCount()
+        self._table.insertRow(row)
+        direction = {"uplink": _("Uplink"), "downlink": _("Downlink")}.get(
+            msg.direction, msg.direction
+        )
+        text = msg.text.replace("\r", " ").replace("\n", " ").strip()
+        values = [msg.timestamp, direction, msg.registration, msg.flight, msg.label, text]
+        for col, value in enumerate(values):
+            item = QTableWidgetItem(value)
+            item.setToolTip(value)
+            self._table.setItem(row, col, item)
+
+    def _on_decoder_status(self, line: str) -> None:
+        self._last_decoder_lines = [*self._last_decoder_lines[-4:], line]
+
+    def _on_decode_done(self) -> None:
+        pipeline = self._pipeline
+        if pipeline is None:
+            return
+        pipeline.stop()
+        self._pipeline = None
+        self._set_decoding_ui(False)
+        if any(pipeline.return_codes):
+            detail = self._last_decoder_lines[-1] if self._last_decoder_lines else ""
+            self._lbl_decode.setText(
+                _("Decoding failed: {detail}").format(detail=detail or pipeline.return_codes)
+            )
+        else:
+            self._lbl_decode.setText(
+                _("Decoding finished: {n} ACARS messages.").format(n=self._table.rowCount())
+            )
+
+    def _on_decode_stop(self) -> None:
+        if self._pipeline is None:
+            return
+        self._pipeline.stop()
+        self._pipeline = None
+        self._set_decoding_ui(False)
+        self._lbl_decode.setText(_("Decoding stopped."))
+
+    def _set_decoding_ui(self, decoding: bool) -> None:
+        self._btn_decode.setEnabled(not decoding)
+        self._btn_decode_stop.setEnabled(decoding)
+        self._btn_rec.setEnabled(not decoding)
+
     def _set_recording_ui(self, recording: bool) -> None:
+        self._btn_decode.setEnabled(not recording)
         self._btn_rec.setEnabled(not recording)
         self._btn_stop.setEnabled(recording)
         for w in (self._spin_center, self._combo_rate, self._spin_gain, self._spin_minutes):
@@ -323,7 +487,8 @@ class IridiumTab(QWidget):
             subprocess.Popen(["xdg-open", str(d)])
 
     def closeEvent(self, event: QCloseEvent) -> None:
-        """Stop a running recording and give the SDR back."""
+        """Stop a running recording or decoding and give the SDR back."""
+        self._on_decode_stop()
         self._timer.stop()
         if self._recorder is not None:
             self._recorder.stop()

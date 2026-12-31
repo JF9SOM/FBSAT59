@@ -51,10 +51,13 @@ def build_stage_commands(
     decimation: int = DEFAULT_DECIMATION,
     station: str | None = None,
     start_time: float | None = None,
+    input_file: Path | None = None,
 ) -> list[list[str]]:
     """Return the argv lists of the extractor, parser and reassembler stages.
 
     ``start_time`` is the Unix time of the first sample (default: now).
+    With ``input_file`` the extractor reads that recording without skipping
+    samples instead of reading standard input.
     """
     # The toolkit reads each frame's wall-clock time from this id.  Without it a
     # stdin stream is labelled "stdin" and the reassembler crashes on it.
@@ -72,6 +75,8 @@ def build_stage_commands(
         "--file-info",
         file_info,
     ]
+    if input_file is not None:
+        extractor_cmd += ["--offline", str(input_file)]
     # --perfect drops frames that only parsed after error correction; --filter IridiumDAMessage
     # keeps data frames only (voice and signalling frames never go further).
     parser_cmd = [
@@ -121,6 +126,7 @@ class IridiumAcarsPipeline:
         self._threads: list[threading.Thread] = []
         self._stopping = threading.Event()
         self._write_lock = threading.Lock()
+        self.return_codes: list[int] = []  # filled by stop()
 
     @property
     def running(self) -> bool:
@@ -134,6 +140,12 @@ class IridiumAcarsPipeline:
         self._stopping.clear()
         env = dict(os.environ)
         env["PYTHONUNBUFFERED"] = "1"  # the toolkit scripts must not hold output back
+        # The stages run in the decoder's own environment, not the application's.
+        env.pop("PYTHONPATH", None)
+        env.pop("PYTHONHOME", None)
+        python_dir = os.path.dirname(self._stages[1][0])
+        if python_dir:
+            env["PATH"] = python_dir + os.pathsep + env.get("PATH", "")
         # creationflags must stay 0 off Windows; CREATE_NO_WINDOW hides console windows.
         flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0
         try:
@@ -178,6 +190,12 @@ class IridiumAcarsPipeline:
         self._spawn(self._read_status, extractor, "iridium-status")
         self._spawn(self._drain_stderr, reassembler, "iridium-reasm-err")
 
+    def close_input(self) -> None:
+        """Close the extractor's stdin (used when it reads a file instead)."""
+        if self._procs and self._procs[0].stdin is not None:
+            with contextlib.suppress(OSError, ValueError):
+                self._procs[0].stdin.close()
+
     def write_iq(self, data: bytes) -> bool:
         """Feed raw IQ bytes to the extractor.  Returns False once the chain is gone."""
         if not self._procs or self._stopping.is_set():
@@ -196,6 +214,9 @@ class IridiumAcarsPipeline:
     def stop(self) -> None:
         """Stop the chain; safe to call more than once."""
         self._stopping.set()
+        # A file reader does not notice the closed stdin.
+        if self._procs and "--offline" in self._stages[0] and self._procs[0].poll() is None:
+            self._procs[0].terminate()
         if self._procs:
             stdin = self._procs[0].stdin
             if stdin is not None:
@@ -210,6 +231,10 @@ class IridiumAcarsPipeline:
                     proc.wait(timeout=_STOP_TIMEOUT_S)
         for t in self._threads:
             t.join(timeout=_STOP_TIMEOUT_S)
+        if self._procs:
+            self.return_codes = [
+                proc.returncode if proc.returncode is not None else -1 for proc in self._procs
+            ]
         self._procs = []
         self._threads = []
 
@@ -241,6 +266,10 @@ class IridiumAcarsPipeline:
                 except Exception:  # noqa: BLE001 - a UI callback must not kill the reader
                     logger.exception("Iridium message callback failed")
         rc = reassembler.wait()
+        # Let the earlier stages finish exiting before reporting the end.
+        for proc in list(self._procs):
+            with contextlib.suppress(subprocess.TimeoutExpired):
+                proc.wait(timeout=_STOP_TIMEOUT_S)
         if self._on_stopped is not None and not self._stopping.is_set():
             self._on_stopped(rc)
 
