@@ -323,7 +323,7 @@ class IridiumTab(QWidget):
             )
         elif info.hardware_driver != "hackrf":
             self._lbl_device.setText(
-                _("⚠  {label}: wideband recording needs a HackRF.").format(label=info.label)
+                _("⚠  {label}: this tab needs a HackRF.").format(label=info.label)
             )
         else:
             self._lbl_device.setText(_("SDR: {label}").format(label=info.label))
