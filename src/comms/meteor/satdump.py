@@ -107,11 +107,25 @@ METEOR_PIPELINES: list[dict[str, str | int]] = [
         "xpdr_keyword": "HRPT",
         "xpdr_freq": 1_701_300_000,
     },
+    # --- GK-2A LRIT (geostationary, 1.7 GHz, small antenna + filter/LNA) ---
+    #
+    # Parameters come from SatDump's bundled GK2A.json (gk2a_lrit: BPSK,
+    # 128 ksym/s, 1 Msps).  Geostationary, so no Doppler correction or pass
+    # tracking is needed; point a fixed antenna at the satellite.
+    {
+        "label": "GK-2A  LRIT  1692.14 MHz",
+        "pipeline": "gk2a_lrit",
+        "frequency": 1_692_140_000,
+        "samplerate": 1_000_000,
+        "norad": 43823,
+        "xpdr_keyword": "LRIT",
+        "xpdr_freq": 1_692_140_000,
+    },
 ]
 
-# NORAD IDs of all supported satellites (METEOR LRPT/HRPT + NOAA + Metop)
+# NORAD IDs of all supported satellites (METEOR LRPT/HRPT + NOAA + Metop + GK-2A)
 METEOR_NORAD_IDS: frozenset[int] = frozenset(
-    {35865, 40069, 44387, 57166, 59051, 28654, 33591, 38771, 43689}
+    {35865, 40069, 44387, 57166, 59051, 28654, 33591, 38771, 43689, 43823}
 )
 
 # FFT size/rate for the optional --fft_enable waterfall feed (see
