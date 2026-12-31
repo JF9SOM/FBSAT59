@@ -1282,5 +1282,6 @@ Windows で IQ デコードを動かしたとき、標準エラー出力に `lib
   意味を持たない（固定アンテナで手動 Start）。
 - `METEOR_NORAD_IDS` に 43823 を追加したため、TLE の個別取得対象にも含まれる。
 - IQ 録音のオフラインデコードは LRPT 専用のまま（GK-2A は対象外）。
-- **実機での受信・画像生成は未確認**。`gk2a_hrit`（1695.4 MHz・3 Msym/s・6 Msps）は
-  RTL-SDR では不可のため追加していない。
+- `gk2a_hrit`（1695.4 MHz・3 Msym/s・6 Msps。HackRF 等の広帯域 SDR と皿が必要。
+  RTL-SDR は不可）も同日追加。
+- **実機での受信・画像生成は LRIT/HRIT とも未確認**。

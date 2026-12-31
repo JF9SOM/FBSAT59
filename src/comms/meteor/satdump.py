@@ -121,6 +121,17 @@ METEOR_PIPELINES: list[dict[str, str | int]] = [
         "xpdr_keyword": "LRIT",
         "xpdr_freq": 1_692_140_000,
     },
+    # GK-2A HRIT: 3 Msym/s, needs a dish and a wideband SDR (HackRF etc.;
+    # an RTL-SDR cannot do 6 Msps).  Parameters from SatDump's GK2A.json.
+    {
+        "label": "GK-2A  HRIT  1695.4 MHz (HackRF etc.)",
+        "pipeline": "gk2a_hrit",
+        "frequency": 1_695_400_000,
+        "samplerate": 6_000_000,
+        "norad": 43823,
+        "xpdr_keyword": "HRIT",
+        "xpdr_freq": 1_695_400_000,
+    },
 ]
 
 # NORAD IDs of all supported satellites (METEOR LRPT/HRPT + NOAA + Metop + GK-2A)
