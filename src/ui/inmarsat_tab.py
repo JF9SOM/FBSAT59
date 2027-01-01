@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
 from comms.acars_log.store import AcarsLog
 from comms.inmarsat.acars import InmarsatAcarsMessage
 from comms.inmarsat.receiver import (
+    ACARS_CHANNELS_HZ,
     CENTER_HZ,
     SAMPLE_RATE_HZ,
     InmarsatReceiver,
@@ -70,8 +71,9 @@ class InmarsatTab(QWidget):
         self._waterfall = IqWaterfallDialog(
             _("Inmarsat Waterfall"),
             _(
-                "Aero P channels transmit continuously, so they appear as steady "
-                "vertical lines. The picture moves while reception is running."
+                "Marks above the picture show the ACARS channels (yellow: 600/1200 bps, "
+                "orange: 10500 bps). A channel in use is a steady vertical line below "
+                "its mark. The line in the middle comes from the receiver itself."
             ),
             fft_size=8192,
             peak=False,
@@ -199,7 +201,9 @@ class InmarsatTab(QWidget):
             self._lbl_status.setText(_("Could not start the decoder: {error}").format(error=exc))
             return
         self._disconnect_sdr()
-        self._waterfall.set_tuning(CENTER_HZ[satellite], SAMPLE_RATE_HZ)
+        slow, fast = ACARS_CHANNELS_HZ[satellite]
+        marks = [(hz, "#ffd000") for hz in slow] + [(hz, "#ff6a00") for hz in fast]
+        self._waterfall.set_tuning(CENTER_HZ[satellite], SAMPLE_RATE_HZ, marks)
         live = LiveReceiver(info, receiver, tap=self._waterfall.push_iq)
         lna, vga = hackrf_gains(self._spin_gain.value())
         if not live.start(

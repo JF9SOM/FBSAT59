@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections import deque
+from collections.abc import Sequence
 
 import numpy as np
 from numpy.typing import NDArray
@@ -45,6 +46,7 @@ class _Canvas(QWidget):
     """The scrolling image, newest line at the top, with a frequency scale."""
 
     SCALE_HEIGHT = 18
+    MARK_HEIGHT = 12  # strip above the image for channel marks
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -52,12 +54,18 @@ class _Canvas(QWidget):
         self.rows: deque[NDArray[np.float32]] = deque(maxlen=ROWS)
         self.center_hz = 0.0
         self.rate_hz = 0.0
+        self.marks: list[tuple[float, QColor]] = []  # channel frequency in Hz, colour
+
+    def mark_x(self, hz: float) -> float:
+        """Horizontal position of a frequency."""
+        return (0.5 + (hz - self.center_hz) / self.rate_hz) * self.width()
 
     def paintEvent(self, event: QPaintEvent) -> None:  # noqa: N802
         painter = QPainter(self)
         painter.fillRect(self.rect(), QColor(17, 17, 17))
         painter.setPen(QColor(200, 200, 200))
-        height = self.height() - self.SCALE_HEIGHT
+        top_margin = self.MARK_HEIGHT if self.marks else 0
+        height = self.height() - self.SCALE_HEIGHT - top_margin
         if not self.rows:
             painter.drawText(
                 self.rect(), Qt.AlignmentFlag.AlignCenter, _("Waiting for signal data…")
@@ -69,11 +77,16 @@ class _Canvas(QWidget):
         norm = ((data - floor) / (top - floor)).astype(np.float32)
         rgb = np.ascontiguousarray(_color_map(norm))
         image = QImage(rgb.data, COLUMNS, len(data), COLUMNS * 3, QImage.Format.Format_RGB888)
-        painter.drawImage(QRectF(0, 0, self.width(), height * len(data) / ROWS), image)
+        painter.drawImage(QRectF(0, top_margin, self.width(), height * len(data) / ROWS), image)
+        for hz, colour in self.marks:
+            x = self.mark_x(hz)
+            painter.fillRect(QRectF(x - 1, 0, 2, self.MARK_HEIGHT - 2), colour)
+        painter.setPen(QColor(200, 200, 200))
         for i in range(5):
             mhz = (self.center_hz + (i / 4 - 0.5) * self.rate_hz) / 1e6
             x = i * self.width() / 4
-            box = QRectF(min(max(x - 50, 0), self.width() - 100), height, 100, self.SCALE_HEIGHT)
+            left = min(max(x - 50, 0), self.width() - 100)
+            box = QRectF(left, self.height() - self.SCALE_HEIGHT, 100, self.SCALE_HEIGHT)
             align = Qt.AlignmentFlag.AlignCenter
             if i == 0:
                 align = Qt.AlignmentFlag.AlignLeft
@@ -111,10 +124,13 @@ class IqWaterfallDialog(QDialog):
         layout.addWidget(close, 0, Qt.AlignmentFlag.AlignRight)
         self._row_ready.connect(self._add_row)
 
-    def set_tuning(self, center_hz: float, rate_hz: float) -> None:
+    def set_tuning(
+        self, center_hz: float, rate_hz: float, marks: Sequence[tuple[float, str]] = ()
+    ) -> None:
         """Start a new picture for a reception at this frequency and sample rate."""
         self.canvas.center_hz = center_hz
         self.canvas.rate_hz = rate_hz
+        self.canvas.marks = [(hz, QColor(colour)) for hz, colour in marks]
         self.canvas.rows.clear()
         self.canvas.update()
 

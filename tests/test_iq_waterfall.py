@@ -5,6 +5,7 @@ from __future__ import annotations
 import numpy as np
 from pytestqt.qtbot import QtBot
 
+from comms.inmarsat.receiver import ACARS_CHANNELS_HZ, CENTER_HZ, SAMPLE_RATE_HZ
 from ui.iq_waterfall import COLUMNS, IqWaterfallDialog, spectrum_row
 
 
@@ -37,7 +38,8 @@ def test_peak_mode_keeps_a_short_burst() -> None:
 def test_rows_are_added_only_while_shown(qtbot: QtBot) -> None:
     dialog = IqWaterfallDialog("t", "n", fft_size=1024, peak=True)
     qtbot.addWidget(dialog)
-    dialog.set_tuning(1.6e9, 1e7)
+    dialog.set_tuning(1.6e9, 1e7, [(1.6025e9, "#ffd000")])
+    assert dialog.canvas.mark_x(1.6025e9) == dialog.canvas.width() * 0.75
     block = _tone(1 << 16, 0.1)
     dialog.push_iq(block)
     assert len(dialog.canvas.rows) == 0
@@ -48,3 +50,12 @@ def test_rows_are_added_only_while_shown(qtbot: QtBot) -> None:
     dialog.close()
     dialog.push_iq(block)
     assert len(dialog.canvas.rows) == 1
+
+
+def test_acars_marks_lie_inside_the_received_band() -> None:
+    assert set(ACARS_CHANNELS_HZ) == set(CENTER_HZ)
+    for satellite, groups in ACARS_CHANNELS_HZ.items():
+        for hz in (*groups[0], *groups[1]):
+            assert abs(hz - CENTER_HZ[satellite]) < SAMPLE_RATE_HZ / 2
+    assert ACARS_CHANNELS_HZ["F1"][0][0] == 1_545_160_000
+    assert ACARS_CHANNELS_HZ["F1"][1][0] == 1_546_042_500

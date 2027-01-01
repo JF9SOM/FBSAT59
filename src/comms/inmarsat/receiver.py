@@ -36,6 +36,22 @@ CENTER_HZ = {
     "4F3": 1_545_548_750,
 }
 
+
+def _hz(*khz: float) -> tuple[int, ...]:
+    return tuple(1_545_000_000 + int(k * 1000) for k in khz)
+
+
+# ACARS (Aero P) channels from the decoder's tables: (600/1200 bps, 10500 bps).
+ACARS_CHANNELS_HZ = {
+    "F1": (_hz(160, 165, 185, 215, 220, 225), _hz(1042.5, 1092.5, 1107.5, 1122.5)),
+    "AF1": (_hz(115, 120, 125, 130), _hz(1012.5, 1027.5)),
+    "3F5": (_hz(25, 30, 35, 40), _hz(352.5, 367.5)),
+    "4F3": (
+        _hz(20, 50, 60, 65, 75, 80, 85, 90, 100, 110, 170, 175, 205),
+        _hz(1005, 1020, 1062.5, 1077.5),
+    ),
+}
+
 # "[Aero: 48.4K bursts 13 msgs CRC:13 | drop:0]"
 _STATUS = re.compile(r"Aero: \S+ bursts (\d+) msgs CRC:\d+ \| drop:(\d+)")
 
