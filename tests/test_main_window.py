@@ -6321,12 +6321,18 @@ def test_inmarsat_and_iridium_tabs_share_radar_and_detail(
     window._tab_widget.setCurrentWidget(radar)
     assert panel._norad_label.text() == "50319"
     window._tab_widget.setCurrentWidget(window._radio_control)
-    assert panel._name_label.text() == "—"  # normal tracking is shown elsewhere
+    assert panel._name_label.text() == "—"  # behaves as if the tab were closed
+    assert radar._override_tracks is None
+    assert panel._mini_radar._override_tracks is None
+    window._tab_widget.setCurrentWidget(inmarsat)
+    assert panel._norad_label.text() == "50319"
 
     window._on_open_iridium()
-    assert window._sky_overlays[0].suspended
+    inmarsat_overlay = inmarsat.overlay  # type: ignore[attr-defined]
+    assert inmarsat_overlay.suspended
     window._on_tab_close_requested(window._tab_widget.currentIndex())
-    assert not window._sky_overlays[0].suspended
+    window._tab_widget.setCurrentWidget(inmarsat)
+    assert not inmarsat_overlay.suspended
     assert [t.name for t in radar._tracks] == ["Inmarsat I-6 F1"]
 
     window._on_tab_close_requested(window._tab_widget.indexOf(inmarsat))

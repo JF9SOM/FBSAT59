@@ -4092,23 +4092,41 @@ class MainWindow(QMainWindow):
         return loc.latitude_deg, loc.longitude_deg, loc.elevation_m
 
     def _select_sky_overlay(self, overlay: Any) -> None:
-        """Give the radars to *overlay* (the Iridium or Inmarsat tab last used)."""
-        for other in self._sky_overlays:
-            other.suspended = other is not overlay
-        overlay.refresh()
-        self._update_fixed_detail()
+        """Make *overlay* (the Iridium or Inmarsat tab) the one used last."""
+        self._sky_overlays.remove(overlay)
+        self._sky_overlays.append(overlay)
+        self._sync_sky_overlays()
 
     def _drop_sky_overlay(self, overlay: Any) -> None:
         """A tab closed: hand the radars to the remaining overlay, if any."""
         if overlay in self._sky_overlays:
             self._sky_overlays.remove(overlay)
-        if self._sky_overlays and all(o.suspended for o in self._sky_overlays):
-            self._select_sky_overlay(self._sky_overlays[-1])
-        else:
-            self._update_fixed_detail()
+        self._sync_sky_overlays()
+
+    def _sync_sky_overlays(self) -> None:
+        """Give the radars to the last used overlay that applies to this tab.
+
+        Inmarsat applies only on its own tab and the Radar tab; elsewhere it
+        behaves as if closed.  Iridium applies as long as its tab is open.
+        """
+        current = self._tab_widget.currentWidget()
+        owner = None
+        for overlay in self._sky_overlays:
+            if not getattr(overlay, "tab_bound", False) or current in (
+                overlay.parent(),
+                self._radar_view,
+            ):
+                owner = overlay
+        for overlay in self._sky_overlays:
+            overlay.suspended = overlay is not owner
+        for radar in (self._radar_view, self._detail_panel._mini_radar):
+            radar.set_override(None)
+        if owner is not None:
+            owner.refresh()
+        self._update_fixed_detail()
 
     def _update_fixed_detail(self) -> None:
-        """Satellite Detail shows the Inmarsat satellite on its tab and the Radar tab."""
+        """Satellite Detail shows the Inmarsat satellite while it has the radars."""
         current = self._tab_widget.currentWidget()
         detail = None
         for overlay in self._sky_overlays:
@@ -6038,10 +6056,12 @@ class MainWindow(QMainWindow):
 
         widget = self._tab_widget.widget(index)
         is_resident = widget is None or widget in self._resident_tab_widgets
-        for overlay in self._sky_overlays:
+        for overlay in list(self._sky_overlays):
             if widget is not None and widget is overlay.parent():
-                self._select_sky_overlay(overlay)
-        self._update_fixed_detail()
+                self._sky_overlays.remove(overlay)
+                self._sky_overlays.append(overlay)
+        if self._sky_overlays:
+            self._sync_sky_overlays()
 
         # _update_world_map()'s expensive per-satellite pass only runs while
         # Dashboard/World Map is active (see _is_map_tab_active) — refresh

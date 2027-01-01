@@ -22,8 +22,8 @@ Communications > Inmarsat ACARS タブ（`src/ui/inmarsat_tab.py`、`src/comms/i
 - 衛星は自局位置から仰角が最も高いものを自動で選ぶ（`src/core/geostationary.py`。I-6 F1 83.5°E /
   Alphasat 25°E / I-3 F5 54°W / I-4 F3 98°W）。静止位置からの計算で、軌道傾斜によるずれは含まない。
   実受信を確認したのは I-6 F1（600 bps の 3 チャンネル）だけ。
-- レーダーとミニレーダーへの表示は `src/ui/inmarsat_overlay.py`（タブを閉じるまで。Iridium タブも
-  開いていれば最後に選んだ方が優先）。衛星詳細は Inmarsat タブとレーダータブの表示中だけ切り替える。
+- レーダー・ミニレーダー・衛星詳細への表示は `src/ui/inmarsat_overlay.py`。Inmarsat タブと
+  レーダータブの表示中だけで、ほかのタブではタブを閉じたときと同じ表示に戻る。
 
 ## Mac でのビルド
 

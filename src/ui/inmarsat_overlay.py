@@ -23,6 +23,7 @@ class InmarsatRadarOverlay(QObject):
 
     changed = Signal()
     stopped = Signal()
+    tab_bound = True  # only on its own tab and the Radar tab
 
     def __init__(
         self,
