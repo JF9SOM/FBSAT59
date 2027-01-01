@@ -343,6 +343,8 @@ class SatDetailPanel(QWidget):
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self._radio_control: Any = None
+        self._selected_name = "—"
+        self._fixed: tuple[str, int, float, float, float, float] | None = None
         self._active_comms_tab: str | None = None
         # Currently selected satellite and, per Communications tab, the
         # satellite last picked in that tab's Input combo (persisted by
@@ -462,13 +464,43 @@ class SatDetailPanel(QWidget):
 
         layout.addStretch()
 
+    def set_fixed_satellite(
+        self, values: tuple[str, int, float, float, float, float] | None
+    ) -> None:
+        """Show a geostationary satellite instead of the selected one; None ends it.
+
+        *values* is (name, NORAD id, azimuth, elevation, altitude km, range km).
+        """
+        if values is None:
+            if self._fixed is None:
+                return
+            self._fixed = None
+            norad = self._current_norad
+            self._name_label.setText(self._selected_name)
+            self._norad_label.setText("—" if norad in (None, MOON_ID) else str(norad))
+            self._alt_label.setText("—")
+            self._clear_obs_fields()  # the next tick fills them again
+            return
+        self._fixed = values
+        name, norad, azimuth, elevation, altitude, distance = values
+        self._name_label.setText(name)
+        self._norad_label.setText(str(norad))
+        self._el_label.setText(f"{elevation:.2f}°")
+        self._az_label.setText(f"{azimuth:.2f}°")
+        self._alt_label.setText(f"{altitude:.1f} km")
+        self._range_label.setText(f"{distance:.1f} km")
+        self._rate_label.setText(f"{0.0:.3f} km/s")
+        self._vis_label.setText(_("Visible") if elevation > 0 else _("Below horizon"))
+
     def set_satellite(self, norad: int, name: str) -> None:
         """Set basic info for the selected satellite."""
-        self._name_label.setText(name)
-        self._norad_label.setText("—" if norad == MOON_ID else str(norad))
-        if norad != self._current_norad:
-            # Stale altitude of the previous satellite until the next map refresh.
-            self._alt_label.setText("—")
+        self._selected_name = name
+        if self._fixed is None:
+            self._name_label.setText(name)
+            self._norad_label.setText("—" if norad == MOON_ID else str(norad))
+            if norad != self._current_norad:
+                # Stale altitude of the previous satellite until the next map refresh.
+                self._alt_label.setText("—")
         self._current_norad = norad
         # Follow the selection (e.g. a transponder picked in Radio Control)
         # in the Input combo without re-emitting comms_satellite_requested.
@@ -529,6 +561,8 @@ class SatDetailPanel(QWidget):
 
     def update_observation(self, obs: Observation | None) -> None:
         """Update observation values. Sets '—' for all fields when obs is None."""
+        if self._fixed is not None:
+            return
         if obs is None:
             self._clear_obs_fields()
             return
@@ -540,10 +574,15 @@ class SatDetailPanel(QWidget):
 
     def update_altitude(self, alt_km: float | None) -> None:
         """Show the sub-satellite point altitude (km); '—' when unavailable."""
+        if self._fixed is not None:
+            return
         self._alt_label.setText("—" if alt_km is None else f"{alt_km:.1f} km")
 
     def clear(self) -> None:
         """Reset all fields."""
+        self._selected_name = "—"
+        if self._fixed is not None:
+            return
         self._name_label.setText("—")
         self._norad_label.setText("—")
         self._alt_label.setText("—")
@@ -1488,6 +1527,7 @@ class MainWindow(QMainWindow):
         self._sdr_control.clipping_alert.connect(self._on_sdr_clipping_alert)
         self._sdr_control.clipping_cleared.connect(self._on_sdr_clipping_cleared)
 
+        self._sky_overlays: list[Any] = []  # Iridium / Inmarsat radar overlays
         self._tab_widget.currentChanged.connect(self._on_tab_changed)
 
         # Allow tabs to be closed (for non-resident Communications tabs).
@@ -4003,22 +4043,21 @@ class MainWindow(QMainWindow):
             parent=self,
         )
 
-        def station() -> tuple[float, float, float] | None:
-            loc = self._location_manager.current if self._location_manager else None
-            if loc is None:
-                return None
-            return loc.latitude_deg, loc.longitude_deg, loc.elevation_m
-
-        tab.attach_overlay(
-            IridiumRadarOverlay([self._radar_view, self._detail_panel._mini_radar], station)
+        overlay = IridiumRadarOverlay(
+            [self._radar_view, self._detail_panel._mini_radar], self._station_position
         )
+        self._sky_overlays.append(overlay)
+        overlay.stopped.connect(lambda: self._drop_sky_overlay(overlay))
+        tab.attach_overlay(overlay)
         self._comms_tab_keys[tab] = "iridium"
         idx = self._tab_widget.addTab(tab, tab_label)
         self._add_tab_close_button(tab)
         self._tab_widget.setCurrentIndex(idx)
+        self._select_sky_overlay(overlay)
 
     def _on_open_inmarsat(self) -> None:
         """Open the Inmarsat tab (Communications > Inmarsat ACARS): live Aero ACARS."""
+        from ui.inmarsat_overlay import InmarsatRadarOverlay
         from ui.inmarsat_tab import InmarsatTab
 
         tab_label = _("Inmarsat ACARS")
@@ -4030,11 +4069,54 @@ class MainWindow(QMainWindow):
             sdr_control_tab=self._tab_widget.widget(self._sdr_control_tab_idx),
             sdr_widget=self._sdr_control,
             parent=self,
+            station=self._station_position,
         )
         self._comms_tab_keys[tab] = "inmarsat"
         idx = self._tab_widget.addTab(tab, tab_label)
         self._add_tab_close_button(tab)
         self._tab_widget.setCurrentIndex(idx)
+        overlay = InmarsatRadarOverlay(
+            [self._radar_view, self._detail_panel._mini_radar], self._station_position
+        )
+        self._sky_overlays.append(overlay)
+        overlay.changed.connect(self._update_fixed_detail)
+        overlay.stopped.connect(lambda: self._drop_sky_overlay(overlay))
+        tab.attach_overlay(overlay)
+        self._select_sky_overlay(overlay)
+
+    def _station_position(self) -> tuple[float, float, float] | None:
+        """The station as (latitude, longitude, elevation in m), if known."""
+        loc = self._location_manager.current if self._location_manager else None
+        if loc is None:
+            return None
+        return loc.latitude_deg, loc.longitude_deg, loc.elevation_m
+
+    def _select_sky_overlay(self, overlay: Any) -> None:
+        """Give the radars to *overlay* (the Iridium or Inmarsat tab last used)."""
+        for other in self._sky_overlays:
+            other.suspended = other is not overlay
+        overlay.refresh()
+        self._update_fixed_detail()
+
+    def _drop_sky_overlay(self, overlay: Any) -> None:
+        """A tab closed: hand the radars to the remaining overlay, if any."""
+        if overlay in self._sky_overlays:
+            self._sky_overlays.remove(overlay)
+        if self._sky_overlays and all(o.suspended for o in self._sky_overlays):
+            self._select_sky_overlay(self._sky_overlays[-1])
+        else:
+            self._update_fixed_detail()
+
+    def _update_fixed_detail(self) -> None:
+        """Satellite Detail shows the Inmarsat satellite on its tab and the Radar tab."""
+        current = self._tab_widget.currentWidget()
+        detail = None
+        for overlay in self._sky_overlays:
+            values = getattr(overlay, "detail", None)
+            shown_on = (overlay.parent(), self._radar_view)
+            if values is not None and not overlay.suspended and current in shown_on:
+                detail = values
+        self._detail_panel.set_fixed_satellite(detail)
 
     def _on_meteor_transponder_selected(self, norad: int, downlink_hz: int) -> None:
         """Radio Control selected a METEOR LRPT/HRPT transponder — open/sync METEOR tab."""
@@ -5956,6 +6038,10 @@ class MainWindow(QMainWindow):
 
         widget = self._tab_widget.widget(index)
         is_resident = widget is None or widget in self._resident_tab_widgets
+        for overlay in self._sky_overlays:
+            if widget is not None and widget is overlay.parent():
+                self._select_sky_overlay(overlay)
+        self._update_fixed_detail()
 
         # _update_world_map()'s expensive per-satellite pass only runs while
         # Dashboard/World Map is active (see _is_map_tab_active) — refresh

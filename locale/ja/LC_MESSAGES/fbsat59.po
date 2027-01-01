@@ -9923,3 +9923,11 @@ msgstr "保存した ACARS 電文をすべて削除しますか？元に戻せ�
 #: src/ui/inmarsat_tab.py
 msgid "Could not connect to the HackRF. Check the connection."
 msgstr "HackRF に接続できませんでした。接続を確認してください。"
+
+#: src/ui/inmarsat_tab.py
+msgid "azimuth {az:.0f}°, elevation {el:.0f}° (true north)"
+msgstr "方位角 {az:.0f}°、仰角 {el:.0f}°（真北基準）"
+
+#: src/ui/inmarsat_tab.py
+msgid "{name}   AZ {az:.0f}°  EL {el:.0f}°"
+msgstr "{name}   方位 {az:.0f}°  仰角 {el:.0f}°"

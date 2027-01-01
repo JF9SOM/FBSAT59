@@ -6301,3 +6301,35 @@ def test_ft991_mode_is_sent_again_when_the_rig_connects(monkeypatch: pytest.Monk
     MainWindow._reapply_ft991_mode_on_connect(_fake_ft991_host(_Rig(), None), 1)  # type: ignore[arg-type]
     MainWindow._reapply_ft991_mode_on_connect(_fake_ft991_host(object(), {"mode": "FM"}), 1)  # type: ignore[arg-type]
     assert sent == []
+
+
+def test_inmarsat_and_iridium_tabs_share_radar_and_detail(
+    qtbot: Any, tle_manager: TLEManager, db: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The tab last used owns the radars; Satellite Detail follows on Inmarsat/Radar only."""
+    monkeypatch.setattr(MainWindow, "_station_position", lambda self: (35.68, 139.69, 40.0))
+    monkeypatch.setattr("ui.iridium_overlay.load_iridium_tles", lambda: [])
+    window = MainWindow(db, tle_manager)
+    qtbot.addWidget(window)
+    panel, radar = window._detail_panel, window._radar_view
+
+    window._on_open_inmarsat()
+    inmarsat = window._tab_widget.currentWidget()
+    assert panel._name_label.text() == "Inmarsat I-6 F1"
+    assert [t.name for t in radar._tracks] == ["Inmarsat I-6 F1"]
+
+    window._tab_widget.setCurrentWidget(radar)
+    assert panel._norad_label.text() == "50319"
+    window._tab_widget.setCurrentWidget(window._radio_control)
+    assert panel._name_label.text() == "—"  # normal tracking is shown elsewhere
+
+    window._on_open_iridium()
+    assert window._sky_overlays[0].suspended
+    window._on_tab_close_requested(window._tab_widget.currentIndex())
+    assert not window._sky_overlays[0].suspended
+    assert [t.name for t in radar._tracks] == ["Inmarsat I-6 F1"]
+
+    window._on_tab_close_requested(window._tab_widget.indexOf(inmarsat))
+    assert window._sky_overlays == []
+    assert radar._override_tracks is None
+    assert panel._fixed is None

@@ -23,6 +23,7 @@ class IridiumRadarOverlay(QObject):
     """Replace the radar contents with the visible Iridium satellites until stopped."""
 
     _tles_loaded = Signal(object)
+    stopped = Signal()
 
     def __init__(
         self,
@@ -35,6 +36,7 @@ class IridiumRadarOverlay(QObject):
         self._station = station
         self._sky: IridiumSky | None = None
         self._active = False
+        self.suspended = False  # the Inmarsat tab has the radars
         self._timer = QTimer(self)
         self._timer.setInterval(UPDATE_MS)
         self._timer.timeout.connect(self.refresh)
@@ -61,7 +63,7 @@ class IridiumRadarOverlay(QObject):
 
     def refresh(self) -> None:
         """Recompute the positions and hand them to the radars."""
-        if self._sky is None:
+        if self._sky is None or self.suspended:
             return
         tracks = [
             SatTrackData(
@@ -80,7 +82,11 @@ class IridiumRadarOverlay(QObject):
 
     def stop(self) -> None:
         """Give the radars back to the normal display."""
+        if not self._active:
+            return
         self._active = False
         self._timer.stop()
-        for radar in self._radars:
-            radar.set_override(None)
+        if not self.suspended:
+            for radar in self._radars:
+                radar.set_override(None)
+        self.stopped.emit()

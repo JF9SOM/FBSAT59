@@ -27,7 +27,6 @@ logger = logging.getLogger(__name__)
 # own 10 Msps default stalled a remote (SoapyRemote) stream, and 4 Msps dropped
 # samples because 4e6 / 48e3 has no useful factors.
 SAMPLE_RATE_HZ = 3_072_000
-SATELLITE = "F1"  # Inmarsat I-6 F1, 83.5 E
 
 # "[Aero: 48.4K bursts 13 msgs CRC:13 | drop:0]"
 _STATUS = re.compile(r"Aero: \S+ bursts (\d+) msgs CRC:\d+ \| drop:(\d+)")
@@ -53,14 +52,16 @@ def soapy_device_string(args: dict[str, str]) -> str:
     return "soapy:" + ",".join(parts or ["driver=hackrf"])
 
 
-def build_command(sniffer: Path, info: SdrDeviceInfo, *, gain_db: int, bias_tee: bool) -> list[str]:
+def build_command(
+    sniffer: Path, info: SdrDeviceInfo, *, gain_db: int, bias_tee: bool, satellite: str = "F1"
+) -> list[str]:
     """Return the decoder command line."""
     lna, vga = hackrf_gains(gain_db)
     cmd = [
         str(sniffer),
         "-i",
         soapy_device_string(info.args or {}),
-        f"--satellite={SATELLITE}",
+        f"--satellite={satellite}",
         "--skip-c-channel",  # voice/data channels are never demodulated
         "-r",
         str(SAMPLE_RATE_HZ),

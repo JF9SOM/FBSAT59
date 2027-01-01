@@ -19,7 +19,11 @@ Communications > Inmarsat ACARS タブ（`src/ui/inmarsat_tab.py`、`src/comms/i
   終了時に切られないので、アプリが停止後にデバイスを開いてオフにする。
 - 子プロセスには `SOAPY_SDR_PLUGIN_PATH` / `SOAPY_SDR_ROOT` を渡さない（別の SoapySDR を使うため）。
 - デコーダーの `--web` は全インターフェースで待ち受けるため使わない。そのためタブに信号強度は出ない。
-- 衛星は I-6 F1（83.5°E、日本から西南西・低仰角）のみ。600 bps の 3 チャンネルで受信できた。
+- 衛星は自局位置から仰角が最も高いものを自動で選ぶ（`src/core/geostationary.py`。I-6 F1 83.5°E /
+  Alphasat 25°E / I-3 F5 54°W / I-4 F3 98°W）。静止位置からの計算で、軌道傾斜によるずれは含まない。
+  実受信を確認したのは I-6 F1（600 bps の 3 チャンネル）だけ。
+- レーダーとミニレーダーへの表示は `src/ui/inmarsat_overlay.py`（タブを閉じるまで。Iridium タブも
+  開いていれば最後に選んだ方が優先）。衛星詳細は Inmarsat タブとレーダータブの表示中だけ切り替える。
 
 ## Mac でのビルド
 
@@ -40,4 +44,4 @@ libacars を `~/inmarsat-tools/prefix` に入れ、inmarsat-sniffer を
 
 ## 未実装
 
-衛星の選択、RTL-SDR 対応、位置情報（ADS-C など）の World Map 表示、各 OS 向けの導入手段。
+衛星の手動選択、RTL-SDR 対応、位置情報（ADS-C など）の World Map 表示、各 OS 向けの導入手段。

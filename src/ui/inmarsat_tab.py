@@ -6,6 +6,7 @@ external inmarsat-sniffer program; only ACARS messages are shown.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
 from PySide6.QtCore import QTimer, Signal
@@ -25,10 +26,12 @@ from comms.acars_log.store import AcarsLog
 from comms.inmarsat.acars import InmarsatAcarsMessage
 from comms.inmarsat.receiver import InmarsatReceiver, build_command, switch_bias_off
 from comms.inmarsat.tools import find_sniffer
+from core.geostationary import best_satellite
 from i18n import _
 from sdr.device import SdrDeviceInfo
 from ui.acars_table import AcarsTable
 from ui.aircraft_log_window import show_aircraft_log
+from ui.inmarsat_overlay import InmarsatRadarOverlay
 from ui.iridium_tab import device_info_from_settings, load_sdr_settings
 
 DEFAULT_GAIN_DB = 76
@@ -46,8 +49,11 @@ class InmarsatTab(QWidget):
         sdr_control_tab: QWidget | None = None,
         sdr_widget: Any | None = None,
         parent: QWidget | None = None,
+        station: Callable[[], tuple[float, float, float] | None] | None = None,
     ) -> None:
         super().__init__(parent)
+        self._station = station or (lambda: None)
+        self.overlay: InmarsatRadarOverlay | None = None
         self._sdr_control_tab = sdr_control_tab
         self._sdr_widget = sdr_widget
         self._receiver: InmarsatReceiver | None = None
@@ -61,6 +67,24 @@ class InmarsatTab(QWidget):
         self._timer.setInterval(1000)
         self._timer.timeout.connect(self._refresh)
         self._update_device_label()
+        self._update_satellite_label()
+
+    def attach_overlay(self, overlay: InmarsatRadarOverlay) -> None:
+        """Show the satellite on the radars until this tab closes."""
+        self.overlay = overlay
+        overlay.setParent(self)
+        overlay.start()
+
+    def _update_satellite_label(self) -> str:
+        """Show the best satellite for the station and return its designator."""
+        satellite, look = best_satellite(self._station())
+        text = satellite.label
+        if look is not None:
+            text += "   " + _("azimuth {az:.0f}°, elevation {el:.0f}° (true north)").format(
+                az=look.azimuth_deg, el=look.elevation_deg
+            )
+        self._lbl_satellite.setText(text)
+        return satellite.designator
 
     # -- UI ---------------------------------------------------------------
 
@@ -79,7 +103,8 @@ class InmarsatTab(QWidget):
         # On by default: the usual L-band antennas are active ones.
         self._chk_bias.setChecked(True)
         grid.addWidget(QLabel(_("Satellite:")), 0, 0)
-        grid.addWidget(QLabel("Inmarsat I-6 F1 (83.5°E)"), 0, 1)
+        self._lbl_satellite = QLabel()
+        grid.addWidget(self._lbl_satellite, 0, 1)
         grid.addWidget(QLabel(_("RF gain:")), 1, 0)
         grid.addWidget(self._spin_gain, 1, 1)
         grid.addWidget(self._chk_bias, 2, 0, 1, 2)
@@ -143,6 +168,7 @@ class InmarsatTab(QWidget):
                 info,
                 gain_db=self._spin_gain.value(),
                 bias_tee=self._chk_bias.isChecked(),
+                satellite=self._update_satellite_label(),
             ),
             self._message_received.emit,
             self._decoder_exited.emit,
@@ -242,5 +268,7 @@ class InmarsatTab(QWidget):
 
     def closeEvent(self, event: QCloseEvent) -> None:
         """Stop the decoder and give the SDR back."""
+        if self.overlay is not None:
+            self.overlay.stop()
         self._on_stop()
         super().closeEvent(event)
