@@ -55,6 +55,7 @@ from PySide6.QtWidgets import (
     QMenu,
     QMessageBox,
     QPushButton,
+    QSizePolicy,
     QSplitter,
     QTabWidget,
     QVBoxLayout,
@@ -396,7 +397,8 @@ class SatDetailPanel(QWidget):
         self._mini_radar = RadarView(compact=True)
         self._mini_radar.setMaximumHeight(self._MINI_RADAR_MAX_HEIGHT_FULL)
         self._mini_radar.setMaximumWidth(220)
-        comms_lay.addWidget(self._mini_radar)
+        # Stretch far above the filler's: the radar grows to its cap first.
+        comms_lay.addWidget(self._mini_radar, stretch=100)
 
         self._input_source_row = QWidget()
         src_lay = QHBoxLayout(self._input_source_row)
@@ -447,6 +449,13 @@ class SatDetailPanel(QWidget):
         self._quick_rot_btn = QPushButton(_("Rotator"))
         self._quick_rot_btn.clicked.connect(self._on_quick_connect_rotator)
         comms_lay.addWidget(self._quick_rot_btn)
+
+        # Shown only when the radar is alone in the box (no rows below it to
+        # hold it up), so that it sits under the title instead of mid-box.
+        self._quick_filler = QWidget()
+        self._quick_filler.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Expanding)
+        self._quick_filler.setVisible(False)
+        comms_lay.addWidget(self._quick_filler, stretch=1)
 
         layout.addWidget(self._comms_group)
         self._comms_group.setVisible(False)
@@ -618,7 +627,11 @@ class SatDetailPanel(QWidget):
         # tab) hides it, so leaving it alone would keep it gone from every
         # later Communications tab. Antenna tracking is wanted on all of them
         # (METEOR included) except those that say otherwise.
-        self._quick_rot_btn.setVisible(bool(config is None or config.show_rot_button))
+        show_rot_button = bool(config is None or config.show_rot_button)
+        self._quick_rot_btn.setVisible(show_rot_button)
+        self._quick_filler.setVisible(
+            not (show_rig_buttons or show_rot_button or show_input or show_freq)
+        )
 
     def deactivate_comms_panel(self) -> None:
         """Hide the Comms Quick Panel (called when a resident tab other than
@@ -651,6 +664,7 @@ class SatDetailPanel(QWidget):
         self._quick_rig1_btn.setVisible(False)
         self._quick_rig2_btn.setVisible(False)
         self._quick_rot_btn.setVisible(False)
+        self._quick_filler.setVisible(False)
 
     def update_radar_track(self, track: SatTrackData) -> None:
         """Forward the current satellite track to the mini radar (skipped while hidden)."""
