@@ -9823,3 +9823,7 @@ msgstr "Inmarsat のデコーダー（inmarsat-sniffer）がインストール�
 #: src/ui/inmarsat_tab.py
 msgid "{sec:.0f} s   ACARS: {acars}   dropped: {drop}"
 msgstr "{sec:.0f} 秒   ACARS: {acars}   破棄: {drop}"
+
+#: src/ui/acars_table.py
+msgid "Hide acknowledgements (_d)"
+msgstr "受信確認（_d）を隠す"

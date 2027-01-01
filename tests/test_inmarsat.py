@@ -96,3 +96,17 @@ def test_tab_lists_messages(qtbot: QtBot) -> None:
     assert tab._table.rowCount() == 1
     item = tab._table.item(0, 5)
     assert item is not None and item.text() == "A  B"
+
+
+def test_hide_acknowledgements(qtbot: QtBot) -> None:
+    tab = InmarsatTab()
+    qtbot.addWidget(tab)
+    table = tab._table
+    table.add_message("t", "downlink", "JA1", "", "_d", "")
+    table.add_message("t", "downlink", "JA1", "", "H1", "TEXT")
+    table.chk_hide_acks.setChecked(True)
+    assert table.isRowHidden(0) and not table.isRowHidden(1)
+    table.add_message("t", "downlink", "JA1", "", "_d", "")
+    assert table.isRowHidden(2)
+    table.chk_hide_acks.setChecked(False)
+    assert not table.isRowHidden(0) and not table.isRowHidden(2)

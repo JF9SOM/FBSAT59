@@ -96,6 +96,7 @@ class InmarsatTab(QWidget):
         self._lbl_status.setWordWrap(True)
         root.addWidget(self._lbl_status)
         self._table = AcarsTable()
+        root.addWidget(self._table.chk_hide_acks)
         root.addWidget(self._table, 1)
         self._btn_start.clicked.connect(self._on_start)
         self._btn_stop.clicked.connect(self._on_stop)

@@ -275,6 +275,7 @@ class IridiumTab(QWidget):
         self._lbl_decode.setWordWrap(True)
         root.addWidget(self._lbl_decode)
         self._table = AcarsTable()
+        root.addWidget(self._table.chk_hide_acks)
         root.addWidget(self._table, 1)
         self._btn_live.clicked.connect(self._on_live_start)
         self._btn_live_stop.clicked.connect(self._on_live_stop)
