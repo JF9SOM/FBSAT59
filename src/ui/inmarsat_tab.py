@@ -73,7 +73,7 @@ class InmarsatTab(QWidget):
             _(
                 "Marks above the picture show the ACARS channels (yellow: 600/1200 bps, "
                 "orange: 10500 bps). A channel in use is a steady vertical line below "
-                "its mark. The line in the middle comes from the receiver itself."
+                "its mark."
             ),
             fft_size=8192,
             peak=False,

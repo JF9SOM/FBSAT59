@@ -9949,5 +9949,5 @@ msgid "Aero P channels transmit continuously, so they appear as steady vertical 
 msgstr "Aero の P チャンネルは連続送信のため、途切れない縦線として現れます。受信中に画面が流れます。"
 
 #: src/ui/inmarsat_tab.py
-msgid "Marks above the picture show the ACARS channels (yellow: 600/1200 bps, orange: 10500 bps). A channel in use is a steady vertical line below its mark. The line in the middle comes from the receiver itself."
-msgstr "画面の上の目印が ACARS のチャンネルです（黄: 600/1200 bps、橙: 10500 bps）。使われているチャンネルは目印の下に縦線が出ます。中央の線は受信機自身が出すものです。"
+msgid "Marks above the picture show the ACARS channels (yellow: 600/1200 bps, orange: 10500 bps). A channel in use is a steady vertical line below its mark."
+msgstr "画面の上の目印が ACARS のチャンネルです（黄: 600/1200 bps、橙: 10500 bps）。使われているチャンネルは目印の下に縦線が出ます。"
