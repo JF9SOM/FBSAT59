@@ -46,3 +46,14 @@ libacars を `~/inmarsat-tools/prefix` に入れ、inmarsat-sniffer を
 ## 未実装
 
 衛星の手動選択、RTL-SDR 対応、位置情報（ADS-C など）の World Map 表示、各 OS 向けの導入手段。
+
+## 受信経路とウォーターフォール（2027-01-01）
+
+- アプリが SDR を読み（`comms/iridium/live.py` の `LiveReceiver`）、int8 I/Q をデコーダーの
+  標準入力（`-f - --format=ci8 -c … -r 3072000`）へ渡す。以前はデコーダーが SDR を直接開いていた。
+  デコーダーの `--iq-zmq` と `--web` は 0.0.0.0 で待ち受けるので使わない。
+- 中心周波数は衛星ごとに `comms/inmarsat/receiver.py` の `CENTER_HZ`。ゲインは AMP 0 / LNA / VGA を
+  個別に設定し、停止時にアプリが Bias-T を切る。
+- 同じ I/Q を `ui/iq_waterfall.py` が描く（Iridium タブと共用。Iridium は最大値保持でバーストを残し、
+  Inmarsat は平均で弱い連続波を出す）。
+

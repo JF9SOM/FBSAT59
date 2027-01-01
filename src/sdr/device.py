@@ -2147,6 +2147,25 @@ class SdrDevice:
             return "biastee", "1" if enabled else "0"
         return "biastee", "true" if enabled else "false"
 
+    def set_gain_elements(self, gains: dict[str, float]) -> bool:
+        """Set named gain stages of an open device (e.g. HackRF AMP, LNA, VGA).
+
+        The Windows direct HackRF device has no named stages; it gets the sum.
+        """
+        with self._lock:
+            if self._dev is None:
+                return False
+            try:
+                if isinstance(self._dev, HackRfDirectDevice):
+                    self._dev.setGain(_SOAPY_SDR_RX, 0, sum(gains.values()))
+                else:
+                    for name, value in gains.items():
+                        self._dev.setGain(_SOAPY_SDR_RX, 0, name, value)
+                return True
+            except Exception:
+                logger.exception("set_gain_elements failed")
+                return False
+
     def set_bias_tee(self, enabled: bool) -> bool:
         """Enable or disable the Bias-T power supply on the antenna port.
 

@@ -1,11 +1,12 @@
-"""Run inmarsat-sniffer on a HackRF and collect its ACARS and status output.
+"""Run inmarsat-sniffer and collect its ACARS and status output.
 
-The decoder opens the SDR itself (through SoapySDR), so the application must not
-hold the device while it runs.  Nothing is written to disk.
+The application reads the SDR and feeds the decoder on standard input, so the
+same samples can be drawn in the waterfall.  Nothing is written to disk.
 """
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import os
 import re
@@ -19,7 +20,6 @@ from pathlib import Path
 from typing import IO
 
 from comms.inmarsat.acars import InmarsatAcarsMessage, parse_sniffer_json_line
-from sdr.device import SdrDevice, SdrDeviceInfo
 
 logger = logging.getLogger(__name__)
 
@@ -27,6 +27,14 @@ logger = logging.getLogger(__name__)
 # own 10 Msps default stalled a remote (SoapyRemote) stream, and 4 Msps dropped
 # samples because 4e6 / 48e3 has no useful factors.
 SAMPLE_RATE_HZ = 3_072_000
+
+# Middle of each satellite's ACARS channels in the decoder's tables.
+CENTER_HZ = {
+    "F1": 1_545_641_250,
+    "AF1": 1_545_571_000,
+    "3F5": 1_545_196_250,
+    "4F3": 1_545_548_750,
+}
 
 # "[Aero: 48.4K bursts 13 msgs CRC:13 | drop:0]"
 _STATUS = re.compile(r"Aero: \S+ bursts (\d+) msgs CRC:\d+ \| drop:(\d+)")
@@ -45,35 +53,21 @@ def hackrf_gains(gain_db: int) -> tuple[int, int]:
     return lna, vga
 
 
-def soapy_device_string(args: dict[str, str]) -> str:
-    """Build the decoder's ``soapy:`` interface string from SoapySDR device args."""
-    keys = ("driver", "remote", "remote:driver", "serial")
-    parts = [f"{k}={args[k]}" for k in keys if args.get(k)]
-    return "soapy:" + ",".join(parts or ["driver=hackrf"])
-
-
-def build_command(
-    sniffer: Path, info: SdrDeviceInfo, *, gain_db: int, bias_tee: bool, satellite: str = "F1"
-) -> list[str]:
-    """Return the decoder command line."""
-    lna, vga = hackrf_gains(gain_db)
-    cmd = [
+def build_command(sniffer: Path, *, satellite: str = "F1") -> list[str]:
+    """Return the decoder command line; it reads int8 I/Q from standard input."""
+    return [
         str(sniffer),
-        "-i",
-        soapy_device_string(info.args or {}),
-        f"--satellite={satellite}",
-        "--skip-c-channel",  # voice/data channels are never demodulated
+        "-f",
+        "-",
+        "--format=ci8",
         "-r",
         str(SAMPLE_RATE_HZ),
-        "--soapy-gain-element=AMP:0",
-        f"--soapy-gain-element=LNA:{lna}",
-        f"--soapy-gain-element=VGA:{vga}",
+        "-c",
+        str(CENTER_HZ[satellite]),
+        f"--satellite={satellite}",
+        "--skip-c-channel",  # voice/data channels are never demodulated
         "--feed",
     ]
-    if bias_tee:
-        # The decoder's own -B option does not work with a HackRF.
-        cmd.append("--soapy-setting=bias_tx:true")
-    return cmd
 
 
 def child_environment() -> dict[str, str]:
@@ -86,21 +80,6 @@ def child_environment() -> dict[str, str]:
     for key in ("SOAPY_SDR_PLUGIN_PATH", "SOAPY_SDR_ROOT"):
         env.pop(key, None)
     return env
-
-
-def switch_bias_off(info: SdrDeviceInfo) -> None:
-    """Turn the antenna power off; the decoder leaves it on when it exits."""
-    try:
-        dev = SdrDevice(info)
-        if dev.open():
-            try:
-                dev.set_bias_tee(False)
-            finally:
-                dev.close()
-        else:
-            logger.warning("Could not open the SDR to switch the Bias-T off")
-    except Exception:
-        logger.warning("Could not switch the Bias-T off", exc_info=True)
 
 
 class InmarsatReceiver:
@@ -132,6 +111,7 @@ class InmarsatReceiver:
         """Start the decoder; raises OSError when it cannot be run."""
         self._proc = subprocess.Popen(
             self._command,
+            stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             env=child_environment(),
@@ -145,8 +125,20 @@ class InmarsatReceiver:
         for t in self._threads:
             t.start()
 
+    def write_iq(self, data: bytes) -> bool:
+        """Feed a block of int8 I/Q; False when the decoder has gone."""
+        proc = self._proc
+        if proc is None or proc.stdin is None:
+            return False
+        try:
+            proc.stdin.write(data)
+            proc.stdin.flush()
+        except (OSError, ValueError):
+            return False
+        return True
+
     def stop(self) -> None:
-        """Ask the decoder to stop and wait until it has released the SDR."""
+        """Ask the decoder to stop and wait for it."""
         self._stopping = True
         proc = self._proc
         if proc is None:
@@ -161,6 +153,9 @@ class InmarsatReceiver:
             except subprocess.TimeoutExpired:
                 proc.kill()
                 proc.wait()
+        if proc.stdin is not None:
+            with contextlib.suppress(OSError):
+                proc.stdin.close()
         for t in self._threads:
             t.join(timeout=3.0)
         self._threads = []

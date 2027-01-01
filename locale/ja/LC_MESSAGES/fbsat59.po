@@ -9931,3 +9931,19 @@ msgstr "方位角 {az:.0f}°、仰角 {el:.0f}°（真北基準）"
 #: src/ui/inmarsat_tab.py
 msgid "{name}   AZ {az:.0f}°  EL {el:.0f}°"
 msgstr "{name}   方位 {az:.0f}°  仰角 {el:.0f}°"
+
+#: src/ui/iq_waterfall.py
+msgid "Iridium Waterfall"
+msgstr "イリジウム ウォーターフォール"
+
+#: src/ui/iq_waterfall.py
+msgid "Inmarsat Waterfall"
+msgstr "インマルサット ウォーターフォール"
+
+#: src/ui/iq_waterfall.py
+msgid "Bursts appear as short marks. The picture moves during live reception and recording."
+msgstr "バーストは短い点や線で現れます。ライブ受信中と録音中に画面が流れます。"
+
+#: src/ui/iq_waterfall.py
+msgid "Aero P channels transmit continuously, so they appear as steady vertical lines. The picture moves while reception is running."
+msgstr "Aero の P チャンネルは連続送信のため、途切れない縦線として現れます。受信中に画面が流れます。"

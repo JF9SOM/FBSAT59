@@ -48,6 +48,7 @@ from sdr.device import SdrDeviceInfo
 from sdr.raw_recorder import RawIqRecorder, estimate_bytes
 from ui.acars_table import AcarsTable
 from ui.aircraft_log_window import show_aircraft_log
+from ui.iq_waterfall import IqWaterfallDialog
 from ui.iridium_overlay import IridiumRadarOverlay
 
 IRIDIUM_CENTER_HZ = 1_622_000_000
@@ -159,6 +160,16 @@ class IridiumTab(QWidget):
         self._log = AcarsLog()
         self._build_ui()
         self._apply_mode()
+        self._waterfall = IqWaterfallDialog(
+            _("Iridium Waterfall"),
+            _(
+                "Bursts appear as short marks. The picture moves during live "
+                "reception and recording."
+            ),
+            fft_size=1024,
+            peak=True,
+            parent=self,
+        )
         self._message_received.connect(self._add_message)
         self._decoder_status.connect(self._on_decoder_status)
         self._decoder_finished.connect(self._on_decode_done)
@@ -194,6 +205,10 @@ class IridiumTab(QWidget):
         self._btn_mode_live.setChecked(True)
         self._btn_mode_live.toggled.connect(self._apply_mode)
         modes.addStretch(1)
+        btn_waterfall = QPushButton(_("Waterfall"))
+        btn_waterfall.setAutoDefault(False)
+        btn_waterfall.clicked.connect(self._on_waterfall)
+        modes.addWidget(btn_waterfall)
         root.addLayout(modes)
         self._lbl_device = QLabel()
         self._lbl_device.setWordWrap(True)
@@ -296,6 +311,10 @@ class IridiumTab(QWidget):
         self._combo_rate.currentIndexChanged.connect(self._update_estimate)
         self._spin_minutes.valueChanged.connect(self._update_estimate)
 
+    def _on_waterfall(self) -> None:
+        self._waterfall.show()
+        self._waterfall.raise_()
+
     def _apply_mode(self) -> None:
         """Show only the controls that belong to the selected mode."""
         live = self._btn_mode_live.isChecked()
@@ -379,6 +398,7 @@ class IridiumTab(QWidget):
         rate = float(self._selected_rate())
         path = self._ensure_dir() / recording_filename(center_hz, rate, datetime.now(UTC))
         rec = RawIqRecorder(info)
+        self._waterfall.set_tuning(center_hz, rate)
         ok = rec.start(
             path,
             center_hz=center_hz,
@@ -386,6 +406,7 @@ class IridiumTab(QWidget):
             gain_db=float(self._spin_gain.value()),
             duration_s=self._spin_minutes.value() * 60.0,
             bias_tee=self._chk_bias.isChecked(),
+            tap=self._waterfall.push_iq,
         )
         if not ok:
             self._lbl_status.setText(rec.error)
@@ -481,7 +502,8 @@ class IridiumTab(QWidget):
             self._lbl_decode.setText(_("Could not start the decoder: {error}").format(error=exc))
             return
         self._disconnect_sdr()
-        live = LiveReceiver(info, pipeline)
+        self._waterfall.set_tuning(center_hz, rate)
+        live = LiveReceiver(info, pipeline, tap=self._waterfall.push_iq)
         if not live.start(
             center_hz=center_hz,
             sample_rate_hz=rate,
@@ -684,6 +706,7 @@ class IridiumTab(QWidget):
         """Stop a running recording or decoding and give the SDR back."""
         if self._overlay is not None:
             self._overlay.stop()
+        self._waterfall.close()
         self._on_live_stop()
         self._on_decode_stop()
         self._timer.stop()

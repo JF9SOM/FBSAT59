@@ -28,6 +28,7 @@ logger = logging.getLogger(__name__)
 BYTES_PER_SAMPLE = 2
 # Free disk space kept in reserve; the recording stops rather than fill the disk.
 DISK_RESERVE_BYTES = 2 * 1024**3
+TAP_BLOCK_BYTES = 1024 * 1024  # block size handed to the waterfall
 
 
 def estimate_bytes(sample_rate_hz: float, duration_s: float) -> int:
@@ -103,6 +104,7 @@ class RawIqRecorder:
         duration_s: float,
         bias_tee: bool = False,
         on_done: Callable[[], None] | None = None,
+        tap: Callable[[bytes], None] | None = None,
     ) -> bool:
         """Open the device and start recording; return False (with .error set) on failure."""
         if self.running:
@@ -144,6 +146,7 @@ class RawIqRecorder:
             return False
         self._dev = dev
         self._started_at = time.monotonic()
+        self._tap = tap
         self._thread = threading.Thread(
             target=self._run, args=(on_done,), name="RawIqRecorder", daemon=True
         )
@@ -165,6 +168,7 @@ class RawIqRecorder:
         assert dev is not None and path is not None
         target_bytes = estimate_bytes(self._sample_rate_hz, self._duration_s)
         next_disk_check = 0
+        pending = bytearray()  # collected for the waterfall
         try:
             with open(path, "wb") as fh:
                 while not self._stop.is_set() and self._bytes_written < target_bytes:
@@ -176,6 +180,11 @@ class RawIqRecorder:
                     if len(data) > remain:
                         data = data[:remain]
                     fh.write(data)
+                    if self._tap is not None:
+                        pending += data
+                        if len(pending) >= TAP_BLOCK_BYTES:
+                            self._tap(bytes(pending))
+                            pending.clear()
                     self._bytes_written += len(data)
                     if self._bytes_written >= next_disk_check:
                         next_disk_check = self._bytes_written + 512 * 1024**2

@@ -24,14 +24,21 @@ from PySide6.QtWidgets import (
 
 from comms.acars_log.store import AcarsLog
 from comms.inmarsat.acars import InmarsatAcarsMessage
-from comms.inmarsat.receiver import InmarsatReceiver, build_command, switch_bias_off
+from comms.inmarsat.receiver import (
+    CENTER_HZ,
+    SAMPLE_RATE_HZ,
+    InmarsatReceiver,
+    build_command,
+    hackrf_gains,
+)
 from comms.inmarsat.tools import find_sniffer
+from comms.iridium.live import LiveReceiver
 from core.geostationary import best_satellite
 from i18n import _
-from sdr.device import SdrDeviceInfo
 from ui.acars_table import AcarsTable
 from ui.aircraft_log_window import show_aircraft_log
 from ui.inmarsat_overlay import InmarsatRadarOverlay
+from ui.iq_waterfall import IqWaterfallDialog
 from ui.iridium_tab import device_info_from_settings, load_sdr_settings
 
 DEFAULT_GAIN_DB = 76
@@ -57,10 +64,19 @@ class InmarsatTab(QWidget):
         self._sdr_control_tab = sdr_control_tab
         self._sdr_widget = sdr_widget
         self._receiver: InmarsatReceiver | None = None
-        self._device: SdrDeviceInfo | None = None
-        self._bias_on = False
+        self._live: LiveReceiver | None = None
         self._log = AcarsLog()
         self._build_ui()
+        self._waterfall = IqWaterfallDialog(
+            _("Inmarsat Waterfall"),
+            _(
+                "Aero P channels transmit continuously, so they appear as steady "
+                "vertical lines. The picture moves while reception is running."
+            ),
+            fft_size=8192,
+            peak=False,
+            parent=self,
+        )
         self._message_received.connect(self._add_message)
         self._decoder_exited.connect(self._on_decoder_exited)
         self._timer = QTimer(self)
@@ -92,7 +108,13 @@ class InmarsatTab(QWidget):
         root = QVBoxLayout(self)
         self._lbl_device = QLabel()
         self._lbl_device.setWordWrap(True)
-        root.addWidget(self._lbl_device)
+        top = QHBoxLayout()
+        top.addWidget(self._lbl_device, 1)
+        self._btn_waterfall = QPushButton(_("Waterfall"))
+        self._btn_waterfall.setAutoDefault(False)
+        self._btn_waterfall.clicked.connect(self._on_waterfall)
+        top.addWidget(self._btn_waterfall)
+        root.addLayout(top)
 
         grid = QGridLayout()
         self._spin_gain = QSpinBox()
@@ -134,6 +156,10 @@ class InmarsatTab(QWidget):
         self._btn_start.clicked.connect(self._on_start)
         self._btn_stop.clicked.connect(self._on_stop)
 
+    def _on_waterfall(self) -> None:
+        self._waterfall.show()
+        self._waterfall.raise_()
+
     def _update_device_label(self) -> None:
         info = device_info_from_settings(load_sdr_settings())
         if info is None:
@@ -161,27 +187,35 @@ class InmarsatTab(QWidget):
         if sniffer is None:
             self._lbl_status.setText(_("The Inmarsat decoder (inmarsat-sniffer) is not installed."))
             return
-        self._disconnect_sdr()
+        satellite = self._update_satellite_label()
         receiver = InmarsatReceiver(
-            build_command(
-                sniffer,
-                info,
-                gain_db=self._spin_gain.value(),
-                bias_tee=self._chk_bias.isChecked(),
-                satellite=self._update_satellite_label(),
-            ),
+            build_command(sniffer, satellite=satellite),
             self._message_received.emit,
             self._decoder_exited.emit,
         )
         try:
             receiver.start()
         except OSError as exc:
-            self._reenable_sdr_tab()
             self._lbl_status.setText(_("Could not start the decoder: {error}").format(error=exc))
             return
+        self._disconnect_sdr()
+        self._waterfall.set_tuning(CENTER_HZ[satellite], SAMPLE_RATE_HZ)
+        live = LiveReceiver(info, receiver, tap=self._waterfall.push_iq)
+        lna, vga = hackrf_gains(self._spin_gain.value())
+        if not live.start(
+            center_hz=CENTER_HZ[satellite],
+            sample_rate_hz=SAMPLE_RATE_HZ,
+            gain_db=float(self._spin_gain.value()),
+            bias_tee=self._chk_bias.isChecked(),
+            gain_elements={"AMP": 0, "LNA": lna, "VGA": vga},
+            bias_off_on_stop=True,
+        ):
+            receiver.stop()
+            self._reenable_sdr_tab()
+            self._lbl_status.setText(live.error)
+            return
         self._receiver = receiver
-        self._device = info
-        self._bias_on = self._chk_bias.isChecked()
+        self._live = live
         self._table.setRowCount(0)
         self._set_running(True)
         self._timer.start()
@@ -189,12 +223,18 @@ class InmarsatTab(QWidget):
 
     def _summary(self, receiver: InmarsatReceiver) -> str:
         return _("{sec:.0f} s   ACARS: {acars}   dropped: {drop}").format(
-            sec=receiver.elapsed_s, acars=self._table.rowCount(), drop=receiver.dropped
+            sec=receiver.elapsed_s,
+            acars=self._table.rowCount(),
+            drop=receiver.dropped + (self._live.dropped_blocks if self._live else 0),
         )
 
     def _refresh(self) -> None:
-        if self._receiver is not None:
-            self._lbl_status.setText(_("Live: ") + self._summary(self._receiver))
+        if self._receiver is None:
+            return
+        if self._live is not None and self._live.error:
+            self._finish(self._live.error)
+            return
+        self._lbl_status.setText(_("Live: ") + self._summary(self._receiver))
 
     def _on_stop(self) -> None:
         if self._receiver is not None:
@@ -204,23 +244,19 @@ class InmarsatTab(QWidget):
         if self._receiver is None:
             return
         detail = self._receiver.last_line
-        if "Unable to open SoapySDR device" in detail:
-            # Nothing was powered, and opening a missing radio again could hang.
-            self._bias_on = False
-            self._finish(_("Could not connect to the HackRF. Check the connection."))
-        else:
-            self._finish(_("Decoding failed: {detail}").format(detail=detail))
+        self._finish(_("Decoding failed: {detail}").format(detail=detail))
 
     def _finish(self, text: str) -> None:
         receiver = self._receiver
         if receiver is None:
             return
         self._timer.stop()
+        live, self._live = self._live, None
         self._receiver = None
+        # The reader first (it releases the SDR), then the decoder.
+        if live is not None:
+            live.stop()
         receiver.stop()
-        if self._bias_on and self._device is not None:
-            switch_bias_off(self._device)
-        self._bias_on = False
         self._set_running(False)
         self._reenable_sdr_tab()
         self._lbl_status.setText(text)
@@ -271,4 +307,5 @@ class InmarsatTab(QWidget):
         if self.overlay is not None:
             self.overlay.stop()
         self._on_stop()
+        self._waterfall.close()
         super().closeEvent(event)

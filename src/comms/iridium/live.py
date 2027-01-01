@@ -1,4 +1,4 @@
-"""Live Iridium reception: SDR raw int8 I/Q -> decoder pipeline.
+"""Live reception: SDR raw int8 I/Q -> external decoder (Iridium and Inmarsat).
 
 The SDR is read on one thread and the decoder is fed on another, with a bounded
 buffer between them, so a momentary decoder stall does not stop reception.
@@ -12,8 +12,9 @@ import queue
 import re
 import threading
 import time
+from collections.abc import Callable
+from typing import Protocol
 
-from comms.iridium.pipeline import IridiumAcarsPipeline
 from i18n import _
 from sdr.device import SdrDevice, SdrDeviceInfo
 
@@ -34,12 +35,27 @@ def parse_decoded_total(line: str) -> int | None:
     return int(m.group(1)) if m else None
 
 
+class IqSink(Protocol):
+    """A started decoder that takes raw interleaved int8 I/Q."""
+
+    def write_iq(self, data: bytes) -> bool:
+        """Feed a block; False when the decoder has gone."""
+        ...
+
+
 class LiveReceiver:
     """Feed a HackRF's live I/Q into a started decoder pipeline."""
 
-    def __init__(self, info: SdrDeviceInfo, pipeline: IridiumAcarsPipeline) -> None:
+    def __init__(
+        self,
+        info: SdrDeviceInfo,
+        pipeline: IqSink,
+        tap: Callable[[bytes], None] | None = None,
+    ) -> None:
         self._info = info
         self._pipeline = pipeline
+        self._tap = tap  # also sees every block (waterfall)
+        self._bias_off_on_stop = False
         self._dev: SdrDevice | None = None
         self._queue: queue.Queue[bytes] = queue.Queue(maxsize=MAX_BLOCKS)
         self._stop = threading.Event()
@@ -69,6 +85,8 @@ class LiveReceiver:
         sample_rate_hz: float,
         gain_db: float,
         bias_tee: bool = False,
+        gain_elements: dict[str, float] | None = None,
+        bias_off_on_stop: bool = False,
     ) -> bool:
         """Open the SDR and start both threads; return False (with .error set) on failure."""
         dev = SdrDevice(self._info)
@@ -80,6 +98,9 @@ class LiveReceiver:
         if not dev.open():
             self.error = _("Could not connect to the HackRF. Check the connection.")
             return False
+        if gain_elements is not None:
+            dev.set_gain_elements(gain_elements)
+        self._bias_off_on_stop = bias_tee and bias_off_on_stop
         if not dev.start_raw_stream():
             dev.close()
             self.error = "Could not start the raw I/Q stream."
@@ -116,6 +137,12 @@ class LiveReceiver:
                 self.received_bytes += len(data)
                 block += data
                 if len(block) >= BLOCK_BYTES:
+                    if self._tap is not None:
+                        try:
+                            self._tap(bytes(block))
+                        except Exception:
+                            logger.exception("Waterfall update failed")
+                            self._tap = None
                     try:
                         self._queue.put_nowait(bytes(block))
                     except queue.Full:
@@ -127,6 +154,8 @@ class LiveReceiver:
         finally:
             try:
                 dev.stop_stream()
+                if self._bias_off_on_stop:
+                    dev.set_bias_tee(False)
             finally:
                 dev.close()
             self._dev = None

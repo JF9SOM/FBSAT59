@@ -3,20 +3,22 @@
 from __future__ import annotations
 
 import json
+import sys
 from pathlib import Path
 
 from pytestqt.qtbot import QtBot
 
 from comms.inmarsat.acars import parse_sniffer_json_line
 from comms.inmarsat.receiver import (
+    CENTER_HZ,
+    InmarsatReceiver,
     build_command,
     child_environment,
     hackrf_gains,
     parse_status,
-    soapy_device_string,
 )
 from comms.inmarsat.tools import find_sniffer
-from sdr.device import SdrDeviceInfo
+from core.geostationary import INMARSAT_SATELLITES
 from ui.inmarsat_tab import InmarsatTab
 
 
@@ -50,22 +52,13 @@ def test_status_line() -> None:
 
 
 def test_command_line() -> None:
-    info = SdrDeviceInfo(
-        driver="remote",
-        label="remote",
-        serial="",
-        hardware="",
-        args={"driver": "remote", "remote": "tcp://10.0.0.1:1", "remote:driver": "hackrf"},
-    )
-    cmd = build_command(Path("sniffer"), info, gain_db=76, bias_tee=True)
-    assert "soapy:driver=remote,remote=tcp://10.0.0.1:1,remote:driver=hackrf" in cmd
-    assert "--skip-c-channel" in cmd
-    assert "--soapy-setting=bias_tx:true" in cmd
+    cmd = build_command(Path("sniffer"), satellite="F1")
+    assert cmd[1:3] == ["-f", "-"]
+    assert "--format=ci8" in cmd and "--skip-c-channel" in cmd
+    assert cmd[cmd.index("-c") + 1] == str(CENTER_HZ["F1"])
     assert "--web" not in " ".join(cmd)  # the decoder's web page listens on the LAN
-    assert "--soapy-setting=bias_tx:true" not in build_command(
-        Path("sniffer"), info, gain_db=76, bias_tee=False
-    )
-    assert soapy_device_string({}) == "soapy:driver=hackrf"
+    assert "--iq-zmq" not in " ".join(cmd)  # neither does its I/Q publisher
+    assert set(CENTER_HZ) == {s.designator for s in INMARSAT_SATELLITES}
 
 
 def test_gain_split() -> None:
@@ -112,20 +105,14 @@ def test_hide_acknowledgements(qtbot: QtBot) -> None:
     assert not table.isRowHidden(0) and not table.isRowHidden(2)
 
 
-def test_missing_radio_message_without_reopening(qtbot: QtBot, monkeypatch) -> None:  # type: ignore[no-untyped-def]
-    calls: list[object] = []
-    monkeypatch.setattr("ui.inmarsat_tab.switch_bias_off", calls.append)
-
-    class Failed:
-        last_line = "inmarsat-sniffer: Unable to open SoapySDR device with args 'x'"
-
-        def stop(self) -> None:
-            pass
-
-    tab = InmarsatTab()
-    qtbot.addWidget(tab)
-    tab._receiver = Failed()  # type: ignore[assignment]
-    tab._bias_on = True
-    tab._on_decoder_exited()
-    assert tab._lbl_status.text() == "Could not connect to the HackRF. Check the connection."
-    assert not calls
+def test_decoder_takes_iq_on_stdin(qtbot: QtBot) -> None:
+    script = "import sys; sys.exit(0 if sys.stdin.buffer.read() == bytes(8) else 1)"
+    receiver = InmarsatReceiver([sys.executable, "-c", script], lambda _m: None, lambda: None)
+    assert receiver.write_iq(b"") is False  # not started
+    receiver.start()
+    proc = receiver._proc
+    assert proc is not None and proc.stdin is not None
+    assert receiver.write_iq(bytes(8))
+    proc.stdin.close()
+    assert proc.wait(timeout=10) == 0
+    receiver.stop()
