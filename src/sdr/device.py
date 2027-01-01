@@ -994,6 +994,17 @@ def _distribute_gain(dev: Any, gain_db: float) -> None:
         remaining -= value
 
 
+def _hackrf_absent(soapy: Any) -> bool:
+    """True only when SoapySDR positively reports that no HackRF is attached."""
+    try:
+        with _SOAPY_GLOBAL_LOCK:
+            found = soapy.Device.enumerate("driver=hackrf")
+        return isinstance(found, (list, tuple)) and not found
+    except Exception:
+        logger.debug("HackRF presence check failed", exc_info=True)
+        return False
+
+
 # ---------------------------------------------------------------------------
 # Main SdrDevice class
 # ---------------------------------------------------------------------------
@@ -1592,6 +1603,12 @@ class SdrDevice:
 
         # ── SoapySDR path (all other drivers / platforms) ─────────────────────
         import SoapySDR
+
+        # With no HackRF attached, the fallback arg sets below can end up in
+        # SoapyRemote's discovery and never return, freezing the caller.
+        if _driver == "hackrf" and _hackrf_absent(SoapySDR):
+            logger.warning("SDR open: no HackRF found on USB")
+            return False
 
         _MAX_ATTEMPTS = 3
         _RETRY_DELAY = 0.6  # seconds

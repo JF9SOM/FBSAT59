@@ -2281,3 +2281,10 @@ WIDE と同じ平滑化。背景は「周波数ごとの中央値」のみ引き
 SDR Control のスペクトル下「Hide strong spikes」、Waterfall ポップアップの「Hide spikes」（ライブ側は既定オフ）。
 本物の強い狭帯域キャリア（CW ビーコン等）も消える。幅の広い強い信号や 15 dB 未満の持ち上がりは残る。
 Overview は平滑化の前に行うため、スイッチ切替時は再計算（モード×スイッチ別にキャッシュ）。実機のライブ表示は未確認。
+
+## HackRF 未接続で SDR を開くと固まる（macOS / Linux、2027-01-01）
+
+USB の HackRF が無い状態で `SdrDevice.open()` を呼ぶと、引数を変えた再試行のどこかで
+`SoapySDR.Device()` が戻らなくなった（90 秒以上、UI スレッドが停止）。1 回目の呼び出し自体はすぐ失敗する。
+そのため SoapySDR 経路の `driver == "hackrf"` は、`Device.enumerate("driver=hackrf")` が空なら
+開かずに `False` を返す（`_hackrf_absent()`）。リモート（`driver == "remote"`）と Windows の直接経路は対象外。
