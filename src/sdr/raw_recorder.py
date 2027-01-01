@@ -19,6 +19,7 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
+from i18n import _
 from sdr.device import SdrDevice, SdrDeviceInfo
 
 logger = logging.getLogger(__name__)
@@ -133,7 +134,7 @@ class RawIqRecorder:
         if bias_tee:
             dev.set_bias_tee(True)
         if not dev.open():
-            self._error = "Could not open the SDR device."
+            self._error = _("Could not connect to the HackRF. Check the connection.")
             self._finished = True
             return False
         if not dev.start_raw_stream():

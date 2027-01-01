@@ -14,6 +14,7 @@ import threading
 import time
 
 from comms.iridium.pipeline import IridiumAcarsPipeline
+from i18n import _
 from sdr.device import SdrDevice, SdrDeviceInfo
 
 logger = logging.getLogger(__name__)
@@ -77,7 +78,7 @@ class LiveReceiver:
         if bias_tee:
             dev.set_bias_tee(True)
         if not dev.open():
-            self.error = "Could not open the SDR device."
+            self.error = _("Could not connect to the HackRF. Check the connection.")
             return False
         if not dev.start_raw_stream():
             dev.close()

@@ -9919,3 +9919,7 @@ msgstr "ログの削除"
 #: src/ui/aircraft_log_window.py
 msgid "Delete every stored ACARS message? This cannot be undone."
 msgstr "保存した ACARS 電文をすべて削除しますか？元に戻せません。"
+
+#: src/ui/inmarsat_tab.py
+msgid "Could not connect to the HackRF. Check the connection."
+msgstr "HackRF に接続できませんでした。接続を確認してください。"

@@ -110,3 +110,22 @@ def test_hide_acknowledgements(qtbot: QtBot) -> None:
     assert table.isRowHidden(2)
     table.chk_hide_acks.setChecked(False)
     assert not table.isRowHidden(0) and not table.isRowHidden(2)
+
+
+def test_missing_radio_message_without_reopening(qtbot: QtBot, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    calls: list[object] = []
+    monkeypatch.setattr("ui.inmarsat_tab.switch_bias_off", calls.append)
+
+    class Failed:
+        last_line = "inmarsat-sniffer: Unable to open SoapySDR device with args 'x'"
+
+        def stop(self) -> None:
+            pass
+
+    tab = InmarsatTab()
+    qtbot.addWidget(tab)
+    tab._receiver = Failed()  # type: ignore[assignment]
+    tab._bias_on = True
+    tab._on_decoder_exited()
+    assert tab._lbl_status.text() == "Could not connect to the HackRF. Check the connection."
+    assert not calls

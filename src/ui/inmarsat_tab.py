@@ -175,8 +175,15 @@ class InmarsatTab(QWidget):
             self._finish(_("Stopped. ") + self._summary(self._receiver))
 
     def _on_decoder_exited(self) -> None:
-        if self._receiver is not None:
-            self._finish(_("Decoding failed: {detail}").format(detail=self._receiver.last_line))
+        if self._receiver is None:
+            return
+        detail = self._receiver.last_line
+        if "Unable to open SoapySDR device" in detail:
+            # Nothing was powered, and opening a missing radio again could hang.
+            self._bias_on = False
+            self._finish(_("Could not connect to the HackRF. Check the connection."))
+        else:
+            self._finish(_("Decoding failed: {detail}").format(detail=detail))
 
     def _finish(self, text: str) -> None:
         receiver = self._receiver
