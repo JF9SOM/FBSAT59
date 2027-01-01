@@ -35,7 +35,7 @@ METEOR_PIPELINES: list[dict[str, str | int]] = [
     # experienced operators). Trimmed down to just the one combination
     # both satellites currently transmit on.
     {
-        "label": "METEOR-M N2-3  LRPT  137.9 MHz (72k)",
+        "label": "METEOR-M N2-3  LRPT  137.9 MHz  1.2 Msps",
         "pipeline": "meteor_m2-x_lrpt",
         "frequency": 137_900_000,
         "samplerate": 1_200_000,
@@ -44,7 +44,7 @@ METEOR_PIPELINES: list[dict[str, str | int]] = [
         "xpdr_freq": 137_900_000,
     },
     {
-        "label": "METEOR-M N2-4  LRPT  137.9 MHz (72k)",
+        "label": "METEOR-M N2-4  LRPT  137.9 MHz  1.2 Msps",
         "pipeline": "meteor_m2-x_lrpt",
         "frequency": 137_900_000,
         "samplerate": 1_200_000,
@@ -54,7 +54,7 @@ METEOR_PIPELINES: list[dict[str, str | int]] = [
     },
     # --- HRPT (1.7 GHz, dish + LNA required) ---
     {
-        "label": "METEOR-M N2-3  HRPT  1700.0 MHz",
+        "label": "METEOR-M N2-3  HRPT  1700.0 MHz  3 Msps",
         "pipeline": "meteor_hrpt",
         "frequency": 1_700_000_000,
         "samplerate": 3_000_000,
@@ -63,7 +63,7 @@ METEOR_PIPELINES: list[dict[str, str | int]] = [
         "xpdr_freq": 1_700_000_000,
     },
     {
-        "label": "METEOR-M N2-4  HRPT  1700.0 MHz",
+        "label": "METEOR-M N2-4  HRPT  1700.0 MHz  3 Msps",
         "pipeline": "meteor_hrpt",
         "frequency": 1_700_000_000,
         "samplerate": 3_000_000,
@@ -72,7 +72,7 @@ METEOR_PIPELINES: list[dict[str, str | int]] = [
         "xpdr_freq": 1_700_000_000,
     },
     {
-        "label": "NOAA 18  HRPT  1707.0 MHz",
+        "label": "NOAA 18  HRPT  1707.0 MHz  3 Msps",
         "pipeline": "noaa_hrpt",
         "frequency": 1_707_000_000,
         "samplerate": 3_000_000,
@@ -81,7 +81,7 @@ METEOR_PIPELINES: list[dict[str, str | int]] = [
         "xpdr_freq": 1_707_000_000,
     },
     {
-        "label": "NOAA 19  HRPT  1698.0 MHz",
+        "label": "NOAA 19  HRPT  1698.0 MHz  3 Msps",
         "pipeline": "noaa_hrpt",
         "frequency": 1_698_000_000,
         "samplerate": 3_000_000,
@@ -90,7 +90,7 @@ METEOR_PIPELINES: list[dict[str, str | int]] = [
         "xpdr_freq": 1_698_000_000,
     },
     {
-        "label": "Metop-B  HRPT  1701.3 MHz",
+        "label": "Metop-B  HRPT  1701.3 MHz  3 Msps",
         "pipeline": "metop_ahrpt",
         "frequency": 1_701_300_000,
         "samplerate": 3_000_000,
@@ -99,7 +99,7 @@ METEOR_PIPELINES: list[dict[str, str | int]] = [
         "xpdr_freq": 1_701_300_000,
     },
     {
-        "label": "Metop-C  HRPT  1701.3 MHz",
+        "label": "Metop-C  HRPT  1701.3 MHz  3 Msps",
         "pipeline": "metop_ahrpt",
         "frequency": 1_701_300_000,
         "samplerate": 3_000_000,
@@ -107,11 +107,36 @@ METEOR_PIPELINES: list[dict[str, str | int]] = [
         "xpdr_keyword": "HRPT",
         "xpdr_freq": 1_701_300_000,
     },
+    # --- GK-2A LRIT (geostationary, 1.7 GHz, small antenna + filter/LNA) ---
+    #
+    # Parameters come from SatDump's bundled GK2A.json (gk2a_lrit: BPSK,
+    # 128 ksym/s, 1 Msps).  Geostationary, so no Doppler correction or pass
+    # tracking is needed; point a fixed antenna at the satellite.
+    {
+        "label": "GK-2A  LRIT  1692.14 MHz  1 Msps",
+        "pipeline": "gk2a_lrit",
+        "frequency": 1_692_140_000,
+        "samplerate": 1_000_000,
+        "norad": 43823,
+        "xpdr_keyword": "LRIT",
+        "xpdr_freq": 1_692_140_000,
+    },
+    # GK-2A HRIT: 3 Msym/s, needs a dish and a wideband SDR (HackRF etc.;
+    # an RTL-SDR cannot do 6 Msps).  Parameters from SatDump's GK2A.json.
+    {
+        "label": "GK-2A  HRIT  1695.4 MHz  6 Msps",
+        "pipeline": "gk2a_hrit",
+        "frequency": 1_695_400_000,
+        "samplerate": 6_000_000,
+        "norad": 43823,
+        "xpdr_keyword": "HRIT",
+        "xpdr_freq": 1_695_400_000,
+    },
 ]
 
-# NORAD IDs of all supported satellites (METEOR LRPT/HRPT + NOAA + Metop)
+# NORAD IDs of all supported satellites (METEOR LRPT/HRPT + NOAA + Metop + GK-2A)
 METEOR_NORAD_IDS: frozenset[int] = frozenset(
-    {35865, 40069, 44387, 57166, 59051, 28654, 33591, 38771, 43689}
+    {35865, 40069, 44387, 57166, 59051, 28654, 33591, 38771, 43689, 43823}
 )
 
 # FFT size/rate for the optional --fft_enable waterfall feed (see

@@ -2434,6 +2434,10 @@ msgstr ""
 msgid "Add Remote Host…"
 msgstr ""
 
+#: src/ui/rig_dialog.py:1129
+msgid "Remote SDRs cannot be used in the METEOR tab."
+msgstr ""
+
 #: src/ui/rig_dialog.py:1121
 msgid ""
 "Connect to an SDR on another machine running SoapySDRServer\n"
