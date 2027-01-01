@@ -51,8 +51,8 @@ from ui.aircraft_log_window import show_aircraft_log
 from ui.iq_waterfall import IqWaterfallDialog
 from ui.iridium_overlay import IridiumRadarOverlay
 
-IRIDIUM_CENTER_HZ = 1_622_000_000
-# (label, sample rate in Hz).  10 Msps covers the whole downlink band.
+IRIDIUM_CENTER_HZ = 1_621_000_000
+# (label, sample rate in Hz).  10 Msps covers the whole duplex band.
 SAMPLE_RATE_CHOICES: list[tuple[str, int]] = [
     ("10 Msps (whole band)", 10_000_000),
     ("5 Msps (half band, half the size)", 5_000_000),

@@ -30,9 +30,9 @@ logger = logging.getLogger(__name__)
 
 # HackRF's native sample format (signed 8-bit I/Q), accepted by iridium-extractor.
 HACKRF_SAMPLE_FORMAT = "ci8"
-# Iridium downlink/simplex band centre (1618.0 - 1626.5 MHz).
-DEFAULT_CENTER_HZ = 1_622_000_000
-# 10 Msps covers the whole band; gr-iridium requires a multiple of 100 kHz.
+# Centre of the Iridium duplex band (1616 - 1626 MHz), where ACARS traffic is carried.
+DEFAULT_CENTER_HZ = 1_621_000_000
+# 10 Msps covers the whole duplex band; gr-iridium requires a multiple of 100 kHz.
 DEFAULT_SAMPLE_RATE_HZ = 10_000_000
 DEFAULT_DECIMATION = 4
 
