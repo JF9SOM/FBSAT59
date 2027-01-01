@@ -9827,3 +9827,95 @@ msgstr "{sec:.0f} 秒   ACARS: {acars}   破棄: {drop}"
 #: src/ui/acars_table.py
 msgid "Hide acknowledgements (_d)"
 msgstr "受信確認（_d）を隠す"
+
+#: src/ui/aircraft_log_window.py
+msgid "Aircraft Log"
+msgstr "機体ログ"
+
+#: src/ui/aircraft_log_window.py
+msgid "Search aircraft, type or operator…"
+msgstr "機体番号・機種・運航者で検索…"
+
+#: src/ui/aircraft_log_window.py
+msgid "Operator"
+msgstr "運航者"
+
+#: src/ui/aircraft_log_window.py
+msgid "Messages"
+msgstr "受信数"
+
+#: src/ui/aircraft_log_window.py
+msgid "Last heard (UTC)"
+msgstr "最終受信 (UTC)"
+
+#: src/ui/aircraft_log_window.py
+msgid "Aircraft:"
+msgstr "機体番号:"
+
+#: src/ui/aircraft_log_window.py
+msgid "ICAO address:"
+msgstr "ICAO アドレス:"
+
+#: src/ui/aircraft_log_window.py
+msgid "Operator:"
+msgstr "運航者:"
+
+#: src/ui/aircraft_log_window.py
+msgid "Country:"
+msgstr "登録国:"
+
+#: src/ui/aircraft_log_window.py
+msgid "Year built:"
+msgstr "製造年:"
+
+#: src/ui/aircraft_log_window.py
+msgid "Messages:"
+msgstr "受信数:"
+
+#: src/ui/aircraft_log_window.py
+msgid "First heard (UTC):"
+msgstr "最初の受信 (UTC):"
+
+#: src/ui/aircraft_log_window.py
+msgid "Last heard (UTC):"
+msgstr "最終受信 (UTC):"
+
+#: src/ui/aircraft_log_window.py
+msgid "Download Aircraft Data"
+msgstr "機体データをダウンロード"
+
+#: src/ui/aircraft_log_window.py
+msgid "📁 Photo Folder"
+msgstr "📁 写真フォルダ"
+
+#: src/ui/aircraft_log_window.py
+msgid "Delete Log…"
+msgstr "ログを削除…"
+
+#: src/ui/aircraft_log_window.py
+msgid "Type, operator and year appear after downloading the aircraft data."
+msgstr "機種・運航者・製造年は、機体データをダウンロードすると表示されます。"
+
+#: src/ui/aircraft_log_window.py
+msgid "Downloading aircraft data…"
+msgstr "機体データをダウンロード中…"
+
+#: src/ui/aircraft_log_window.py
+msgid "Download failed: {error}"
+msgstr "ダウンロードに失敗しました: {error}"
+
+#: src/ui/aircraft_log_window.py
+msgid "Aircraft data installed: {n} airframes."
+msgstr "機体データを導入しました: {n} 機。"
+
+#: src/ui/aircraft_log_window.py
+msgid "Name photos after the registration, for example JA123A.jpg."
+msgstr "写真のファイル名は機体番号にしてください（例: JA123A.jpg）。"
+
+#: src/ui/aircraft_log_window.py
+msgid "Delete Log"
+msgstr "ログの削除"
+
+#: src/ui/aircraft_log_window.py
+msgid "Delete every stored ACARS message? This cannot be undone."
+msgstr "保存した ACARS 電文をすべて削除しますか？元に戻せません。"

@@ -27,6 +27,17 @@ libacars を `~/inmarsat-tools/prefix` に入れ、inmarsat-sniffer を
 `-DCMAKE_PREFIX_PATH="$P;/opt/homebrew"` と `-DCMAKE_EXE_LINKER_FLAGS="-L$P/lib -Wl,-rpath,$P/lib"`
 でビルドする（`$P` は prefix）。Windows は未対応・未調査。
 
+## 機体ログ（Iridium と共通）
+
+両タブの「機体ログ」ボタン（`src/ui/aircraft_log_window.py`、`src/comms/acars_log/`）。
+
+- 受信した ACARS はデータディレクトリの `acars_log.db` に保存する（この PC 内のみ。画面の「ログを削除」で消せる）。
+- 機体データは tar1090-db の `aircraft.csv.gz` を利用者がボタンで取得する。同梱しない
+  （GitHub 上にライセンス表記がなく、元の Mictronics の利用条件は未確認）。
+- 登録国は ICAO アドレスの割り当て範囲から求める（主な国のみ）。
+- 図は自作のシルエット。`aircraft_photos/` に `<機体番号>.jpg` を置くと写真を表示する。
+- テストは `FBSAT59_ACARS_DIR`（conftest で一時フォルダ）を使い、実データに書かない。
+
 ## 未実装
 
-衛星の選択、RTL-SDR 対応、機体ログ画面（機体情報・履歴・地図表示）、各 OS 向けの導入手段。
+衛星の選択、RTL-SDR 対応、位置情報（ADS-C など）の World Map 表示、各 OS 向けの導入手段。

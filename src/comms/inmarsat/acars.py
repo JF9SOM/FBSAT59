@@ -25,6 +25,7 @@ class InmarsatAcarsMessage:
     flight: str
     label: str
     text: str
+    icao: str = ""  # aircraft's 24-bit address (hex)
 
 
 def _clean(value: object) -> str:
@@ -53,6 +54,15 @@ def _direction(isu: dict[str, Any]) -> str:
     return ""
 
 
+def _aircraft_address(isu: dict[str, Any]) -> str:
+    """Return the address of whichever end of the ISU is the aircraft."""
+    for end in ("dst", "src"):
+        node = isu.get(end)
+        if isinstance(node, dict) and str(node.get("type", "")).startswith("Aircraft"):
+            return str(node.get("addr", ""))
+    return ""
+
+
 def parse_sniffer_json_line(line: str) -> InmarsatAcarsMessage | None:
     """Parse one line of decoder output; None for anything that is not ACARS."""
     line = line.strip()
@@ -75,4 +85,5 @@ def parse_sniffer_json_line(line: str) -> InmarsatAcarsMessage | None:
         flight=_clean(acars.get("flight")),
         label=_clean(acars.get("label")),
         text=str(acars.get("msg_text", "")),
+        icao=_aircraft_address(isu),
     )

@@ -38,6 +38,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from comms.acars_log.store import AcarsLog
 from comms.iridium.acars import IridiumAcarsMessage
 from comms.iridium.live import LiveReceiver, parse_decoded_total
 from comms.iridium.pipeline import IridiumAcarsPipeline, build_stage_commands
@@ -46,6 +47,7 @@ from i18n import _
 from sdr.device import SdrDeviceInfo
 from sdr.raw_recorder import RawIqRecorder, estimate_bytes
 from ui.acars_table import AcarsTable
+from ui.aircraft_log_window import show_aircraft_log
 from ui.iridium_overlay import IridiumRadarOverlay
 
 IRIDIUM_CENTER_HZ = 1_622_000_000
@@ -154,6 +156,7 @@ class IridiumTab(QWidget):
         self._live: LiveReceiver | None = None
         self._overlay: IridiumRadarOverlay | None = None
         self._decoded_total = 0
+        self._log = AcarsLog()
         self._build_ui()
         self._apply_mode()
         self._message_received.connect(self._add_message)
@@ -269,6 +272,9 @@ class IridiumTab(QWidget):
         self._btn_decode_stop.setEnabled(False)
         decode.addWidget(self._btn_decode)
         decode.addWidget(self._btn_decode_stop)
+        btn_log = QPushButton(_("Aircraft Log"))
+        btn_log.clicked.connect(lambda: show_aircraft_log(self))
+        decode.addWidget(btn_log)
         decode.addStretch(1)
         root.addLayout(decode)
         self._lbl_decode = QLabel(_("Only public ACARS messages are shown; nothing else."))
@@ -596,6 +602,15 @@ class IridiumTab(QWidget):
     def _add_message(self, msg: IridiumAcarsMessage) -> None:
         self._table.add_message(
             msg.timestamp, msg.direction, msg.registration, msg.flight, msg.label, msg.text
+        )
+        self._log.add(
+            "iridium",
+            msg.timestamp,
+            msg.direction,
+            msg.registration,
+            msg.flight,
+            msg.label,
+            msg.text,
         )
 
     def _on_decoder_status(self, line: str) -> None:

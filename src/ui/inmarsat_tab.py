@@ -21,12 +21,14 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from comms.acars_log.store import AcarsLog
 from comms.inmarsat.acars import InmarsatAcarsMessage
 from comms.inmarsat.receiver import InmarsatReceiver, build_command, switch_bias_off
 from comms.inmarsat.tools import find_sniffer
 from i18n import _
 from sdr.device import SdrDeviceInfo
 from ui.acars_table import AcarsTable
+from ui.aircraft_log_window import show_aircraft_log
 from ui.iridium_tab import device_info_from_settings, load_sdr_settings
 
 DEFAULT_GAIN_DB = 76
@@ -51,6 +53,7 @@ class InmarsatTab(QWidget):
         self._receiver: InmarsatReceiver | None = None
         self._device: SdrDeviceInfo | None = None
         self._bias_on = False
+        self._log = AcarsLog()
         self._build_ui()
         self._message_received.connect(self._add_message)
         self._decoder_exited.connect(self._on_decoder_exited)
@@ -89,6 +92,9 @@ class InmarsatTab(QWidget):
         self._btn_stop.setEnabled(False)
         buttons.addWidget(self._btn_start)
         buttons.addWidget(self._btn_stop)
+        btn_log = QPushButton(_("Aircraft Log"))
+        btn_log.clicked.connect(lambda: show_aircraft_log(self))
+        buttons.addWidget(btn_log)
         buttons.addStretch(1)
         root.addLayout(buttons)
 
@@ -195,6 +201,16 @@ class InmarsatTab(QWidget):
     def _add_message(self, msg: InmarsatAcarsMessage) -> None:
         self._table.add_message(
             msg.timestamp, msg.direction, msg.registration, msg.flight, msg.label, msg.text
+        )
+        self._log.add(
+            "inmarsat",
+            msg.timestamp,
+            msg.direction,
+            msg.registration,
+            msg.flight,
+            msg.label,
+            msg.text,
+            msg.icao,
         )
 
     # -- SDR sharing ------------------------------------------------------
