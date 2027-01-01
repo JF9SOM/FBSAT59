@@ -32,6 +32,8 @@ def test_open_returns_without_touching_the_device(monkeypatch: pytest.MonkeyPatc
     if sys.platform == "win32":
         pytest.skip("Windows opens the HackRF directly")
     monkeypatch.setitem(sys.modules, "SoapySDR", SimpleNamespace(Device=_FakeDevice))
+    # CI has no SoapySDR installed; open() refuses early without it.
+    monkeypatch.setattr("sdr.device.SOAPY_AVAILABLE", True)
     info = SdrDeviceInfo(
         driver="hackrf", label="x", serial="", hardware="", args={"driver": "hackrf"}
     )
