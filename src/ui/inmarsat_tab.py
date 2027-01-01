@@ -94,9 +94,11 @@ class InmarsatTab(QWidget):
 
         self._lbl_status = QLabel(_("Only public ACARS messages are shown; nothing else."))
         self._lbl_status.setWordWrap(True)
-        root.addWidget(self._lbl_status)
         self._table = AcarsTable()
-        root.addWidget(self._table.chk_hide_acks)
+        status_row = QHBoxLayout()
+        status_row.addWidget(self._lbl_status, 1)
+        status_row.addWidget(self._table.chk_hide_acks)
+        root.addLayout(status_row)
         root.addWidget(self._table, 1)
         self._btn_start.clicked.connect(self._on_start)
         self._btn_stop.clicked.connect(self._on_stop)
