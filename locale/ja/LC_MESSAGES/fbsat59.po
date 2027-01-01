@@ -9941,8 +9941,8 @@ msgid "Inmarsat Waterfall"
 msgstr "インマルサット ウォーターフォール"
 
 #: src/ui/iq_waterfall.py
-msgid "Bursts appear as short marks. The picture moves during live reception and recording."
-msgstr "バーストは短い点や線で現れます。ライブ受信中と録音中に画面が流れます。"
+msgid "Bursts appear as short marks."
+msgstr "バーストは短い点や線で現れます。"
 
 #: src/ui/iq_waterfall.py
 msgid "Aero P channels transmit continuously, so they appear as steady vertical lines. The picture moves while reception is running."

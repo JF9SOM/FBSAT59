@@ -162,10 +162,7 @@ class IridiumTab(QWidget):
         self._apply_mode()
         self._waterfall = IqWaterfallDialog(
             _("Iridium Waterfall"),
-            _(
-                "Bursts appear as short marks. The picture moves during live "
-                "reception and recording."
-            ),
+            _("Bursts appear as short marks."),
             fft_size=1024,
             peak=True,
             parent=self,
