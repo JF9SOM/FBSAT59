@@ -269,6 +269,8 @@ class CommsTabConfig:
         unrelated Hamlib/SDR slot and confuse users into thinking it drives
         SatDump). The Rotator button stays on regardless — antenna tracking
         still goes through the normal Rig 1/2 rotator plumbing.
+    show_rot_button: whether the Rotator connect button is shown. Off for
+        Iridium, which receives with a fixed antenna.
     split_by_band: a satellite whose matching transmitters span both the VHF
         (2 m) and UHF (70 cm) bands gets two Input Source entries, "X (V)"
         and "X (U)" (see band_input_value()). Off for every other tab.
@@ -279,6 +281,7 @@ class CommsTabConfig:
     matcher: Callable[[dict[str, Any]], bool] | None = None
     show_rig_buttons: bool = True
     split_by_band: bool = False
+    show_rot_button: bool = True
 
 
 # Input Source combo values are plain NORAD ids; the UHF entry of a band-split
@@ -422,6 +425,13 @@ COMMS_TAB_CONFIG: dict[str, CommsTabConfig] = {
     "q65": CommsTabConfig(show_input_source=False, freq_source=None),
     "meteor": CommsTabConfig(
         show_input_source=False, freq_source="satdump", show_rig_buttons=False
+    ),
+    # Fixed antenna and its own SDR controls: no rig or rotator buttons.
+    "iridium": CommsTabConfig(
+        show_input_source=False,
+        freq_source=None,
+        show_rig_buttons=False,
+        show_rot_button=False,
     ),
     "telemetry": CommsTabConfig(
         show_input_source=False,

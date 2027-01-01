@@ -598,3 +598,9 @@ def test_arica2_camera_downlink_is_offered_by_the_sstv_tab() -> None:
     assert not is_sstv_transmitter(camera)  # Radio Control does not open the tab by itself
     assert not is_sstv_tab_transmitter({"norad_cat_id": 68796, "description": "Mode U - CW"})
     assert not is_sstv_tab_transmitter({**camera, "norad_cat_id": 25544})
+
+
+def test_iridium_quick_panel_has_no_rig_or_rotator_buttons() -> None:
+    config = COMMS_TAB_CONFIG["iridium"]
+    assert not config.show_rig_buttons and not config.show_rot_button
+    assert COMMS_TAB_CONFIG["meteor"].show_rot_button
