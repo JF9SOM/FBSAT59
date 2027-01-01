@@ -30,13 +30,10 @@ from PySide6.QtWidgets import (
     QFileDialog,
     QGridLayout,
     QHBoxLayout,
-    QHeaderView,
     QLabel,
     QProgressBar,
     QPushButton,
     QSpinBox,
-    QTableWidget,
-    QTableWidgetItem,
     QVBoxLayout,
     QWidget,
 )
@@ -48,6 +45,7 @@ from comms.iridium.tools import find_tools
 from i18n import _
 from sdr.device import SdrDeviceInfo
 from sdr.raw_recorder import RawIqRecorder, estimate_bytes
+from ui.acars_table import AcarsTable
 from ui.iridium_overlay import IridiumRadarOverlay
 
 IRIDIUM_CENTER_HZ = 1_622_000_000
@@ -276,16 +274,7 @@ class IridiumTab(QWidget):
         self._lbl_decode = QLabel(_("Only public ACARS messages are shown; nothing else."))
         self._lbl_decode.setWordWrap(True)
         root.addWidget(self._lbl_decode)
-        self._table = QTableWidget(0, 6)
-        self._table.setHorizontalHeaderLabels(
-            [_("Time (UTC)"), _("Direction"), _("Aircraft"), _("Flight"), _("Label"), _("Text")]
-        )
-        self._table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
-        self._table.verticalHeader().setVisible(False)
-        # Wide enough for a full ISO 8601 time, whatever the font.
-        metrics = self._table.fontMetrics()
-        self._table.setColumnWidth(0, metrics.horizontalAdvance("2000-00-00T00:00:00+00:00") + 24)
-        self._table.horizontalHeader().setSectionResizeMode(5, QHeaderView.ResizeMode.Stretch)
+        self._table = AcarsTable()
         root.addWidget(self._table, 1)
         self._btn_live.clicked.connect(self._on_live_start)
         self._btn_live_stop.clicked.connect(self._on_live_stop)
@@ -602,17 +591,9 @@ class IridiumTab(QWidget):
         return True
 
     def _add_message(self, msg: IridiumAcarsMessage) -> None:
-        row = self._table.rowCount()
-        self._table.insertRow(row)
-        direction = {"uplink": _("From aircraft"), "downlink": _("To aircraft")}.get(
-            msg.direction, msg.direction
+        self._table.add_message(
+            msg.timestamp, msg.direction, msg.registration, msg.flight, msg.label, msg.text
         )
-        text = msg.text.replace("\r", " ").replace("\n", " ").strip()
-        values = [msg.timestamp, direction, msg.registration, msg.flight, msg.label, text]
-        for col, value in enumerate(values):
-            item = QTableWidgetItem(value)
-            item.setToolTip(value)
-            self._table.setItem(row, col, item)
 
     def _on_decoder_status(self, line: str) -> None:
         self._last_decoder_lines = [*self._last_decoder_lines[-4:], line]

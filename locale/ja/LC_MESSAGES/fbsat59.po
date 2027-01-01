@@ -9811,3 +9811,15 @@ msgstr " 分"
 #, python-brace-format
 msgid "Iridium satellites above the horizon: {n}"
 msgstr "上空のイリジウム衛星: {n}機"
+
+#: src/ui/main_window.py
+msgid "Inmarsat ACARS"
+msgstr "Inmarsat ACARS"
+
+#: src/ui/inmarsat_tab.py
+msgid "The Inmarsat decoder (inmarsat-sniffer) is not installed."
+msgstr "Inmarsat のデコーダー（inmarsat-sniffer）がインストールされていません。"
+
+#: src/ui/inmarsat_tab.py
+msgid "{sec:.0f} s   ACARS: {acars}   dropped: {drop}"
+msgstr "{sec:.0f} 秒   ACARS: {acars}   破棄: {drop}"

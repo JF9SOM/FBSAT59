@@ -1,0 +1,220 @@
+"""Inmarsat tab: live reception of public Aero ACARS (HackRF).
+
+Opened from Communications > Inmarsat ACARS.  The decoding is done by the
+external inmarsat-sniffer program; only ACARS messages are shown.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from PySide6.QtCore import QTimer, Signal
+from PySide6.QtGui import QCloseEvent
+from PySide6.QtWidgets import (
+    QCheckBox,
+    QGridLayout,
+    QHBoxLayout,
+    QLabel,
+    QPushButton,
+    QSpinBox,
+    QVBoxLayout,
+    QWidget,
+)
+
+from comms.inmarsat.acars import InmarsatAcarsMessage
+from comms.inmarsat.receiver import InmarsatReceiver, build_command, switch_bias_off
+from comms.inmarsat.tools import find_sniffer
+from i18n import _
+from sdr.device import SdrDeviceInfo
+from ui.acars_table import AcarsTable
+from ui.iridium_tab import device_info_from_settings, load_sdr_settings
+
+DEFAULT_GAIN_DB = 76
+
+
+class InmarsatTab(QWidget):
+    """Non-resident tab opened from Communications > Inmarsat ACARS."""
+
+    # Emitted from the decoder's reader threads.
+    _message_received = Signal(object)
+    _decoder_exited = Signal()
+
+    def __init__(
+        self,
+        sdr_control_tab: QWidget | None = None,
+        sdr_widget: Any | None = None,
+        parent: QWidget | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self._sdr_control_tab = sdr_control_tab
+        self._sdr_widget = sdr_widget
+        self._receiver: InmarsatReceiver | None = None
+        self._device: SdrDeviceInfo | None = None
+        self._bias_on = False
+        self._build_ui()
+        self._message_received.connect(self._add_message)
+        self._decoder_exited.connect(self._on_decoder_exited)
+        self._timer = QTimer(self)
+        self._timer.setInterval(1000)
+        self._timer.timeout.connect(self._refresh)
+        self._update_device_label()
+
+    # -- UI ---------------------------------------------------------------
+
+    def _build_ui(self) -> None:
+        root = QVBoxLayout(self)
+        self._lbl_device = QLabel()
+        self._lbl_device.setWordWrap(True)
+        root.addWidget(self._lbl_device)
+
+        grid = QGridLayout()
+        self._spin_gain = QSpinBox()
+        self._spin_gain.setRange(0, 102)
+        self._spin_gain.setSuffix(" dB")
+        self._spin_gain.setValue(DEFAULT_GAIN_DB)
+        self._chk_bias = QCheckBox(_("Bias-T (powers an external LNA)"))
+        # On by default: the usual L-band antennas are active ones.
+        self._chk_bias.setChecked(True)
+        grid.addWidget(QLabel(_("Satellite:")), 0, 0)
+        grid.addWidget(QLabel("Inmarsat I-6 F1 (83.5°E)"), 0, 1)
+        grid.addWidget(QLabel(_("RF gain:")), 1, 0)
+        grid.addWidget(self._spin_gain, 1, 1)
+        grid.addWidget(self._chk_bias, 2, 0, 1, 2)
+        grid.setColumnStretch(2, 1)
+        root.addLayout(grid)
+
+        buttons = QHBoxLayout()
+        self._btn_start = QPushButton(_("▶ Start Live"))
+        self._btn_stop = QPushButton(_("■ Stop Live"))
+        self._btn_stop.setEnabled(False)
+        buttons.addWidget(self._btn_start)
+        buttons.addWidget(self._btn_stop)
+        buttons.addStretch(1)
+        root.addLayout(buttons)
+
+        self._lbl_status = QLabel(_("Only public ACARS messages are shown; nothing else."))
+        self._lbl_status.setWordWrap(True)
+        root.addWidget(self._lbl_status)
+        self._table = AcarsTable()
+        root.addWidget(self._table, 1)
+        self._btn_start.clicked.connect(self._on_start)
+        self._btn_stop.clicked.connect(self._on_stop)
+
+    def _update_device_label(self) -> None:
+        info = device_info_from_settings(load_sdr_settings())
+        if info is None:
+            self._lbl_device.setText(
+                _("⚠  No SDR configured.  Open Radio > Rig Settings > SDR Settings.")
+            )
+        elif info.hardware_driver != "hackrf":
+            self._lbl_device.setText(
+                _("⚠  {label}: this tab needs a HackRF.").format(label=info.label)
+            )
+        else:
+            self._lbl_device.setText(_("SDR: {label}").format(label=info.label))
+
+    # -- reception --------------------------------------------------------
+
+    def _on_start(self) -> None:
+        if self._receiver is not None:
+            return
+        self._update_device_label()
+        info = device_info_from_settings(load_sdr_settings())
+        if info is None or info.hardware_driver != "hackrf":
+            self._lbl_status.setText(_("Select a HackRF in Radio > Rig Settings > SDR Settings."))
+            return
+        sniffer = find_sniffer()
+        if sniffer is None:
+            self._lbl_status.setText(_("The Inmarsat decoder (inmarsat-sniffer) is not installed."))
+            return
+        self._disconnect_sdr()
+        receiver = InmarsatReceiver(
+            build_command(
+                sniffer,
+                info,
+                gain_db=self._spin_gain.value(),
+                bias_tee=self._chk_bias.isChecked(),
+            ),
+            self._message_received.emit,
+            self._decoder_exited.emit,
+        )
+        try:
+            receiver.start()
+        except OSError as exc:
+            self._reenable_sdr_tab()
+            self._lbl_status.setText(_("Could not start the decoder: {error}").format(error=exc))
+            return
+        self._receiver = receiver
+        self._device = info
+        self._bias_on = self._chk_bias.isChecked()
+        self._table.setRowCount(0)
+        self._set_running(True)
+        self._timer.start()
+        self._refresh()
+
+    def _summary(self, receiver: InmarsatReceiver) -> str:
+        return _("{sec:.0f} s   ACARS: {acars}   dropped: {drop}").format(
+            sec=receiver.elapsed_s, acars=self._table.rowCount(), drop=receiver.dropped
+        )
+
+    def _refresh(self) -> None:
+        if self._receiver is not None:
+            self._lbl_status.setText(_("Live: ") + self._summary(self._receiver))
+
+    def _on_stop(self) -> None:
+        if self._receiver is not None:
+            self._finish(_("Stopped. ") + self._summary(self._receiver))
+
+    def _on_decoder_exited(self) -> None:
+        if self._receiver is not None:
+            self._finish(_("Decoding failed: {detail}").format(detail=self._receiver.last_line))
+
+    def _finish(self, text: str) -> None:
+        receiver = self._receiver
+        if receiver is None:
+            return
+        self._timer.stop()
+        self._receiver = None
+        receiver.stop()
+        if self._bias_on and self._device is not None:
+            switch_bias_off(self._device)
+        self._bias_on = False
+        self._set_running(False)
+        self._reenable_sdr_tab()
+        self._lbl_status.setText(text)
+
+    def _set_running(self, running: bool) -> None:
+        self._btn_start.setEnabled(not running)
+        self._btn_stop.setEnabled(running)
+        self._spin_gain.setEnabled(not running)
+        self._chk_bias.setEnabled(not running)
+
+    def _add_message(self, msg: InmarsatAcarsMessage) -> None:
+        self._table.add_message(
+            msg.timestamp, msg.direction, msg.registration, msg.flight, msg.label, msg.text
+        )
+
+    # -- SDR sharing ------------------------------------------------------
+
+    def _disconnect_sdr(self) -> None:
+        """Release the SDR held by SDR Control and grey that tab out."""
+        w = self._sdr_widget
+        if w is not None:
+            try:
+                if hasattr(w, "disconnect_sdr"):
+                    w.disconnect_sdr()
+                elif hasattr(w, "_on_disconnect"):
+                    w._on_disconnect()
+            except Exception:
+                pass
+        if self._sdr_control_tab is not None:
+            self._sdr_control_tab.setEnabled(False)
+
+    def _reenable_sdr_tab(self) -> None:
+        if self._sdr_control_tab is not None:
+            self._sdr_control_tab.setEnabled(True)
+
+    def closeEvent(self, event: QCloseEvent) -> None:
+        """Stop the decoder and give the SDR back."""
+        self._on_stop()
+        super().closeEvent(event)

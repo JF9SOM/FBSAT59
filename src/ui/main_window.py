@@ -1604,6 +1604,7 @@ class MainWindow(QMainWindow):
             comm_menu.addAction(_("Digital Voice"), self._on_open_digital_voice)
             comm_menu.addAction(_("METEOR / HRPT"), self._on_open_meteor)
             comm_menu.addAction(_("Iridium ACARS"), self._on_open_iridium)
+            comm_menu.addAction(_("Inmarsat ACARS"), self._on_open_inmarsat)
 
         # Autotrack / Record
         # The non-native (Qt-drawn) menu bar is used on every platform now
@@ -4012,6 +4013,25 @@ class MainWindow(QMainWindow):
             IridiumRadarOverlay([self._radar_view, self._detail_panel._mini_radar], station)
         )
         self._comms_tab_keys[tab] = "iridium"
+        idx = self._tab_widget.addTab(tab, tab_label)
+        self._add_tab_close_button(tab)
+        self._tab_widget.setCurrentIndex(idx)
+
+    def _on_open_inmarsat(self) -> None:
+        """Open the Inmarsat tab (Communications > Inmarsat ACARS): live Aero ACARS."""
+        from ui.inmarsat_tab import InmarsatTab
+
+        tab_label = _("Inmarsat ACARS")
+        for i in range(self._tab_widget.count()):
+            if self._tab_widget.tabText(i) == tab_label:
+                self._tab_widget.setCurrentIndex(i)
+                return
+        tab = InmarsatTab(
+            sdr_control_tab=self._tab_widget.widget(self._sdr_control_tab_idx),
+            sdr_widget=self._sdr_control,
+            parent=self,
+        )
+        self._comms_tab_keys[tab] = "inmarsat"
         idx = self._tab_widget.addTab(tab, tab_label)
         self._add_tab_close_button(tab)
         self._tab_widget.setCurrentIndex(idx)

@@ -1,0 +1,32 @@
+# Inmarsat Aero ACARS 受信
+
+Communications > Inmarsat ACARS タブ（`src/ui/inmarsat_tab.py`、`src/comms/inmarsat/`）。
+公開の ACARS だけを表示する。音声・データの C チャンネルは `--skip-c-channel` で復調しない。
+
+## 構成
+
+- デコーダーは外部プログラム [inmarsat-sniffer](https://github.com/alphafox02/inmarsat-sniffer)
+  （GPL-3.0。本体は GPL-2.0 のためコードは取り込まず、別プロセスで起動する）。
+  検索順: `FBSAT59_INMARSAT_SNIFFER` → `~/inmarsat-tools/inmarsat-sniffer/build/` → PATH。
+- SDR はデコーダーが SoapySDR で直接開く（HackRF の直結/リモート）。アプリは SDR Control を切断してから起動する。
+- 表は Iridium タブと共通（`src/ui/acars_table.py`）。
+
+## 実機で確定した注意点
+
+- サンプルレートは 3.072 Msps 固定。デコーダー既定の 10 Msps はリモート受信が途中で止まり、
+  4 Msps は間引きが割れず（4e6/48e3）サンプルを大量に取りこぼした。
+- Bias-T はデコーダーの `-B` が HackRF で効かないため `--soapy-setting=bias_tx:true`。
+  終了時に切られないので、アプリが停止後にデバイスを開いてオフにする。
+- 子プロセスには `SOAPY_SDR_PLUGIN_PATH` / `SOAPY_SDR_ROOT` を渡さない（別の SoapySDR を使うため）。
+- デコーダーの `--web` は全インターフェースで待ち受けるため使わない。そのためタブに信号強度は出ない。
+- 衛星は I-6 F1（83.5°E、日本から西南西・低仰角）のみ。600 bps の 3 チャンネルで受信できた。
+
+## Mac でのビルド
+
+libacars を `~/inmarsat-tools/prefix` に入れ、inmarsat-sniffer を
+`-DCMAKE_PREFIX_PATH="$P;/opt/homebrew"` と `-DCMAKE_EXE_LINKER_FLAGS="-L$P/lib -Wl,-rpath,$P/lib"`
+でビルドする（`$P` は prefix）。Windows は未対応・未調査。
+
+## 未実装
+
+衛星の選択、RTL-SDR 対応、機体ログ画面（機体情報・履歴・地図表示）、各 OS 向けの導入手段。

@@ -1063,4 +1063,5 @@ sudo usermod -aG dialout $USER
 | [docs/dev-environment-migration.md](docs/dev-environment-migration.md) | 開発環境移行 Ubuntu → macOS（2026-08-15）の記録 |
 | [docs/windows-dev-ssh.md](docs/windows-dev-ssh.md) | Windows 実機への SSH アクセス（`ssh windev`）、ワンクリック起動ランチャー、ネイティブ依存の自動取得、ソース実行時の SDR 対応、再構築手順 |
 | [docs/iridium-acars.md](docs/iridium-acars.md) | Iridium ACARS 受信（gr-iridium 連携・10 Msps 生 I/Q 録音・開発状況） |
+| [docs/inmarsat-acars.md](docs/inmarsat-acars.md) | Inmarsat Aero ACARS 受信（inmarsat-sniffer 連携・I-6 F1・実機で確定した注意点） |
 | [docs/roadmap.md](docs/roadmap.md) | 次回の作業候補 |

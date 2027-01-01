@@ -433,6 +433,12 @@ COMMS_TAB_CONFIG: dict[str, CommsTabConfig] = {
         show_rig_buttons=False,
         show_rot_button=False,
     ),
+    "inmarsat": CommsTabConfig(
+        show_input_source=False,
+        freq_source=None,
+        show_rig_buttons=False,
+        show_rot_button=False,
+    ),
     "telemetry": CommsTabConfig(
         show_input_source=False,
         freq_source="radio_control",
