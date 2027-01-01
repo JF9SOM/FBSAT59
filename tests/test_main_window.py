@@ -6328,8 +6328,16 @@ def test_inmarsat_and_iridium_tabs_share_radar_and_detail(
     assert panel._norad_label.text() == "50319"
 
     window._on_open_iridium()
+    iridium = window._tab_widget.currentWidget()
     inmarsat_overlay = inmarsat.overlay  # type: ignore[attr-defined]
     assert inmarsat_overlay.suspended
+    window._select_satellite_by_norad(43017)  # a selection made meanwhile stays hidden
+    assert panel._name_label.text() == "—" and panel._el_label.text() == "—"
+    window._tab_widget.setCurrentWidget(window._radio_control)
+    assert panel._fixed is None and panel._mini_radar._override_tracks is None
+    assert radar._override_tracks is None
+    window._tab_widget.setCurrentWidget(iridium)
+    assert panel._name_label.text() == "—" and panel._fixed == ()
     window._on_tab_close_requested(window._tab_widget.currentIndex())
     window._tab_widget.setCurrentWidget(inmarsat)
     assert not inmarsat_overlay.suspended

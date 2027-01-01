@@ -24,6 +24,7 @@ Communications > Inmarsat ACARS タブ（`src/ui/inmarsat_tab.py`、`src/comms/i
   実受信を確認したのは I-6 F1（600 bps の 3 チャンネル）だけ。
 - レーダー・ミニレーダー・衛星詳細への表示は `src/ui/inmarsat_overlay.py`。Inmarsat タブと
   レーダータブの表示中だけで、ほかのタブではタブを閉じたときと同じ表示に戻る。
+  Iridium タブも同じ規則で、衛星が多いため衛星詳細は空欄にする。
 
 ## Mac でのビルド
 

@@ -24,6 +24,7 @@ class IridiumRadarOverlay(QObject):
 
     _tles_loaded = Signal(object)
     stopped = Signal()
+    blanks_detail = True  # many satellites: Satellite Detail shows none
 
     def __init__(
         self,

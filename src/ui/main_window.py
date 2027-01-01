@@ -344,7 +344,8 @@ class SatDetailPanel(QWidget):
         super().__init__(parent)
         self._radio_control: Any = None
         self._selected_name = "—"
-        self._fixed: tuple[str, int, float, float, float, float] | None = None
+        # None: follow the selected satellite; (): show nothing.
+        self._fixed: tuple[str, int, float, float, float, float] | tuple[()] | None = None
         self._active_comms_tab: str | None = None
         # Currently selected satellite and, per Communications tab, the
         # satellite last picked in that tab's Input combo (persisted by
@@ -491,6 +492,13 @@ class SatDetailPanel(QWidget):
         self._range_label.setText(f"{distance:.1f} km")
         self._rate_label.setText(f"{0.0:.3f} km/s")
         self._vis_label.setText(_("Visible") if elevation > 0 else _("Below horizon"))
+
+    def blank_satellite(self) -> None:
+        """Show no satellite until set_fixed_satellite(None)."""
+        self._fixed = ()
+        for label in (self._name_label, self._norad_label, self._alt_label):
+            label.setText("—")
+        self._clear_obs_fields()
 
     def set_satellite(self, norad: int, name: str) -> None:
         """Set basic info for the selected satellite."""
@@ -4106,16 +4114,13 @@ class MainWindow(QMainWindow):
     def _sync_sky_overlays(self) -> None:
         """Give the radars to the last used overlay that applies to this tab.
 
-        Inmarsat applies only on its own tab and the Radar tab; elsewhere it
-        behaves as if closed.  Iridium applies as long as its tab is open.
+        An overlay applies on its own tab and on the Radar tab; elsewhere it
+        behaves as if its tab were closed.
         """
         current = self._tab_widget.currentWidget()
         owner = None
         for overlay in self._sky_overlays:
-            if not getattr(overlay, "tab_bound", False) or current in (
-                overlay.parent(),
-                self._radar_view,
-            ):
+            if current in (overlay.parent(), self._radar_view):
                 owner = overlay
         for overlay in self._sky_overlays:
             overlay.suspended = overlay is not owner
@@ -4126,15 +4131,21 @@ class MainWindow(QMainWindow):
         self._update_fixed_detail()
 
     def _update_fixed_detail(self) -> None:
-        """Satellite Detail shows the Inmarsat satellite while it has the radars."""
+        """Satellite Detail while an overlay has the radars.
+
+        Inmarsat shows its one satellite; Iridium (many satellites) shows nothing.
+        """
         current = self._tab_widget.currentWidget()
-        detail = None
         for overlay in self._sky_overlays:
-            values = getattr(overlay, "detail", None)
-            shown_on = (overlay.parent(), self._radar_view)
-            if values is not None and not overlay.suspended and current in shown_on:
-                detail = values
-        self._detail_panel.set_fixed_satellite(detail)
+            if overlay.suspended or current not in (overlay.parent(), self._radar_view):
+                continue
+            if getattr(overlay, "blanks_detail", False):
+                self._detail_panel.blank_satellite()
+                return
+            if overlay.detail is not None:
+                self._detail_panel.set_fixed_satellite(overlay.detail)
+                return
+        self._detail_panel.set_fixed_satellite(None)
 
     def _on_meteor_transponder_selected(self, norad: int, downlink_hz: int) -> None:
         """Radio Control selected a METEOR LRPT/HRPT transponder — open/sync METEOR tab."""
