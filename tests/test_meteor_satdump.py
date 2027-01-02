@@ -66,6 +66,9 @@ class TestWindowsCreationFlags:
         proc.run()
 
         assert captured["creationflags"] == _subprocess.CREATE_NO_WINDOW  # type: ignore[attr-defined]
+        # Issue #41: stdin must be explicit, else a stale handle left by FreeConsole()
+        # makes the next Popen fail with WinError 6.
+        assert captured["stdin"] == _subprocess.DEVNULL
 
 
 class TestSendGracefulStopWindows:

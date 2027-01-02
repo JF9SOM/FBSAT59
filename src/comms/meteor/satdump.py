@@ -470,6 +470,11 @@ class SatDumpProcess(QThread):
             if sys.platform == "win32":
                 self._proc = subprocess.Popen(
                     cmd,
+                    # Explicit stdin: stop() calls FreeConsole(), which leaves
+                    # this process's STD_INPUT_HANDLE value stale. With
+                    # stdin=None, Popen duplicates that stale handle and the
+                    # next start fails with WinError 6 (GitHub Issue #41).
+                    stdin=subprocess.DEVNULL,
                     stdout=subprocess.PIPE,
                     stderr=subprocess.STDOUT,
                     text=True,
